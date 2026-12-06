@@ -16,34 +16,40 @@ Free, open-source, local-first 2FA Authenticator browser extension for **Chrome,
 
 ---
 
-## Development & Building
+## Development & Reproducible Builds
 
-Requires **Node.js 20+**.
+### Build Environment Requirements
+- **Operating System:** Windows 10/11, macOS, or Linux (x64 / arm64). No OS-specific native compilers or binary toolchains are required.
+- **Node.js & npm:** **Node.js 20+** (built and verified with **Node.js v24.14.0** and **npm 11.18.0**). Install Node.js (which includes `npm`) from [https://nodejs.org/](https://nodejs.org/) or via `nvm` (`nvm install 24 && nvm use 24`).
+
+### Step-by-Step Build Commands (for Reviewers & Contributors)
 
 ```bash
-# Install dependencies
-npm install
+# 1. Install exact locked dependencies
+npm ci
 
-# Generate extension PNG icons (already committed in public/icons)
+# 2. (Optional) Regenerate PNG icons in public/icons/
 npm run generate:icons
 
-# Run unit tests (RFC 4648/4226/6238, Google Migration, AES-GCM, QR decode)
+# 3. Verify types and run all unit tests
+npm run typecheck
 npm test
 
-# Type-check TypeScript
-npm run typecheck
+# 4. Build the Firefox Manifest V3 extension into dist/firefox/
+npm run build:firefox
 
-# Build for Chrome / Edge and Firefox
+# Or build both Chrome/Edge (dist/chromium/) and Firefox (dist/firefox/)
 npm run build
 
-# Create store-ready .zip archives in release/
+# 5. Create store-ready .zip archives in release/
 npm run package
 ```
 
 Build outputs:
 - `dist/chromium/` — Manifest V3 build for **Google Chrome**, **Microsoft Edge**, **Brave**, **Vivaldi**, and other Chromium browsers.
-- `dist/firefox/` — Manifest V3 build for **Mozilla Firefox 115+**.
+- `dist/firefox/` — Manifest V3 build for **Mozilla Firefox 115+** (exact unpacked contents of `release/authenticator-v1.0.0-firefox.zip`).
 - `release/authenticator-v1.0.0-chromium.zip` & `release/authenticator-v1.0.0-firefox.zip` — Clean packages ready for GitHub Releases, Edge Add-ons, Chrome Web Store, and Firefox AMO.
+- `release/authenticator-v1.0.0-source.zip` — Clean source code archive for Mozilla AMO review (`npm run package:source`).
 
 ---
 

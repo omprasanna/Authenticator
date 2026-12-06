@@ -11,6 +11,7 @@
     "build:firefox": "node scripts/build.mjs firefox",
     "build": "node scripts/build.mjs all",
     "package": "node scripts/package.mjs",
+    "package:source": "node scripts/package.mjs source",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

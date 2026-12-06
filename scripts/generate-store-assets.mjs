@@ -23,11 +23,13 @@ function findBrowser() {
 
 const BROWSER = findBrowser();
 
-function renderHtmlToPng(html, width, height, outPath) {
+function renderHtmlToPng(html, width, height, outPath, scaleFactor = 1) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'auth-store-asset-'));
   const htmlPath = path.join(tmpDir, 'index.html');
   const profileDir = path.join(tmpDir, 'profile');
   fs.writeFileSync(htmlPath, html, 'utf8');
+  const logicalW = Math.round(width / scaleFactor);
+  const logicalH = Math.round(height / scaleFactor);
   try {
     execFileSync(
       BROWSER,
@@ -36,9 +38,9 @@ function renderHtmlToPng(html, width, height, outPath) {
         '--disable-gpu',
         '--no-sandbox',
         '--hide-scrollbars',
-        '--force-device-scale-factor=1',
+        `--force-device-scale-factor=${scaleFactor}`,
         `--user-data-dir=${profileDir}`,
-        `--window-size=${width},${height}`,
+        `--window-size=${logicalW},${logicalH}`,
         `--screenshot=${outPath}`,
         pathToFileURL(htmlPath).href,
       ],
@@ -701,6 +703,7 @@ const screenshot2Html = `<!doctype html><html><head><style>
     gap: 36px;
   }
   .qr-box {
+    position: relative;
     width: 224px;
     height: 224px;
     padding: 10px;
@@ -730,16 +733,14 @@ const screenshot2Html = `<!doctype html><html><head><style>
     font-size: 13.5px;
     font-weight: 600;
     z-index: 5;
+    white-space: nowrap;
   }
   .gdot { width: 9px; height: 9px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 3px rgba(52,211,153,0.25); }
   .tbtn { padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid rgba(148,163,184,0.35); background: #1e293b; color: #f8fafc; }
   .tbtn.pri { background: #4f46e5; border-color: #6366f1; }
   .cutout {
     position: absolute;
-    top: 184px;
-    left: 294px;
-    width: 240px;
-    height: 240px;
+    inset: -10px;
     border: 2.5px solid #818cf8;
     border-radius: 10px;
     background: rgba(99, 102, 241, 0.06);
@@ -792,16 +793,16 @@ const screenshot2Html = `<!doctype html><html><head><style>
     <div class="viewport">
       <div class="setup-page">
         <div class="setup-card">
-          <div class="qr-box">${sampleQrSvg}</div>
+          <div class="qr-box">
+            ${sampleQrSvg}
+            <div class="cutout"><div class="size-pill mono">244 × 244</div></div>
+          </div>
           <div class="setup-info">
             <h3>Enable authenticator app</h3>
             <p>Scan this QR code with your authenticator to link your account and start generating 6-digit verification codes.</p>
             <div class="setup-key mono">Setup key: JBSW Y3DP EHPK 3PXP</div>
           </div>
         </div>
-      </div>
-      <div class="cutout">
-        <div class="size-pill mono">248 × 248</div>
       </div>
       <div class="capture-toolbar">
         <span class="gdot"></span>
@@ -937,3 +938,28 @@ const screenshot3Html = `<!doctype html><html><head><style>
   </div>
 </body></html>`;
 renderHtmlToPng(screenshot3Html, 1280, 800, path.join(OUT_DIR, 'screenshot-3-vault-manager-1280x800.png'));
+
+// 7. Firefox AMO Recommended Screenshots (2400x1800, 4:3 Retina 2x)
+const FF_DIR = path.join(OUT_DIR, 'firefox');
+fs.mkdirSync(FF_DIR, { recursive: true });
+renderHtmlToPng(
+  screenshot1Html.replace('padding-left: 140px;', 'padding-left: 110px;'),
+  2400,
+  1800,
+  path.join(FF_DIR, 'screenshot-1-popup-autofill-2400x1800.png'),
+  2,
+);
+renderHtmlToPng(
+  screenshot2Html,
+  2400,
+  1800,
+  path.join(FF_DIR, 'screenshot-2-qr-capture-2400x1800.png'),
+  2,
+);
+renderHtmlToPng(
+  screenshot3Html,
+  2400,
+  1800,
+  path.join(FF_DIR, 'screenshot-3-vault-manager-2400x1800.png'),
+  2,
+);

@@ -31,8 +31,7 @@ function walkFiles(dir, base = dir) {
   return results;
 }
 
-function createZip(sourceDir, zipPath) {
-  const files = walkFiles(sourceDir);
+function createZipFromEntries(files, zipPath) {
   const localParts = [];
   const centralParts = [];
   let offset = 0;
@@ -97,12 +96,53 @@ function createZip(sourceDir, zipPath) {
   console.log(`Packaged ${zipPath} (${files.length} files)`);
 }
 
-fs.mkdirSync(RELEASE_DIR, { recursive: true });
-for (const target of ['chromium', 'firefox']) {
-  const dir = path.join(ROOT, 'dist', target);
-  if (!fs.existsSync(dir)) {
-    throw new Error(`Missing build directory ${dir}. Run npm run build first.`);
+function createZip(sourceDir, zipPath) {
+  createZipFromEntries(walkFiles(sourceDir), zipPath);
+}
+
+function packageSourceArchive() {
+  const rootFiles = [
+    'package.json',
+    'package-lock.json',
+    'tsconfig.json',
+    'vite.config.ts',
+    'README.md',
+    'LICENSE',
+    'PRIVACY.md',
+  ];
+  const includeDirs = ['manifests', 'public', 'src', 'tests'];
+  const buildScripts = ['scripts/build.mjs', 'scripts/generate-icons.mjs', 'scripts/package.mjs'];
+
+  const entries = [];
+  for (const rel of [...rootFiles, ...buildScripts]) {
+    const full = path.join(ROOT, rel);
+    if (fs.existsSync(full)) {
+      entries.push({ full, rel });
+    }
   }
-  const zipName = `authenticator-v${pkg.version}-${target}.zip`;
-  createZip(dir, path.join(RELEASE_DIR, zipName));
+  for (const dirName of includeDirs) {
+    const fullDir = path.join(ROOT, dirName);
+    if (fs.existsSync(fullDir)) {
+      entries.push(...walkFiles(fullDir, ROOT));
+    }
+  }
+
+  const zipName = `authenticator-v${pkg.version}-source.zip`;
+  createZipFromEntries(entries, path.join(RELEASE_DIR, zipName));
+}
+
+fs.mkdirSync(RELEASE_DIR, { recursive: true });
+const mode = process.argv[2] || 'builds';
+
+if (mode === 'source') {
+  packageSourceArchive();
+} else {
+  for (const target of ['chromium', 'firefox']) {
+    const dir = path.join(ROOT, 'dist', target);
+    if (!fs.existsSync(dir)) {
+      throw new Error(`Missing build directory ${dir}. Run npm run build first.`);
+    }
+    const zipName = `authenticator-v${pkg.version}-${target}.zip`;
+    createZip(dir, path.join(RELEASE_DIR, zipName));
+  }
 }
