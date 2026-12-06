@@ -1,0 +1,110 @@
+export type OtpType = 'totp' | 'hotp' | 'steam';
+
+export type OtpAlgorithm = 'SHA-1' | 'SHA-256' | 'SHA-512';
+
+export interface Account {
+  id: string;
+  type: OtpType;
+  issuer: string;
+  label: string;
+  /** Uppercase unpadded Base32 secret */
+  secret: string;
+  algorithm: OtpAlgorithm;
+  digits: number;
+  /** Seconds (default 30 for TOTP/Steam) */
+  period: number;
+  /** Counter for HOTP */
+  counter: number;
+  /** Associated hostnames for smart domain matching */
+  domains: string[];
+  folder: string;
+  pinned: boolean;
+  order: number;
+  createdAt: number;
+}
+
+export type ThemePreference = 'system' | 'dark' | 'light';
+
+export interface Settings {
+  theme: ThemePreference;
+  /** Auto-lock delay in minutes when encryption is enabled; 0 = only on browser close */
+  autoLockMinutes: number;
+  /** Preview next code when <= 5 seconds remain */
+  showNextCode: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  theme: 'system',
+  autoLockMinutes: 15,
+  showNextCode: true,
+};
+
+export interface VaultPayload {
+  version: 1;
+  accounts: Account[];
+}
+
+export interface EncryptedVaultEnvelope {
+  version: 1;
+  encrypted: true;
+  kdf: 'PBKDF2-SHA256';
+  iterations: number;
+  /** Base64 encoded 16-byte salt */
+  salt: string;
+  /** Base64 encoded 12-byte IV */
+  iv: string;
+  /** Base64 encoded AES-GCM ciphertext + auth tag */
+  ciphertext: string;
+}
+
+export interface PlainVaultEnvelope {
+  version: 1;
+  encrypted: false;
+  payload: VaultPayload;
+}
+
+export type StoredVault = EncryptedVaultEnvelope | PlainVaultEnvelope;
+
+export interface BackupFileV1 {
+  format: 'authenticator-backup';
+  version: 1;
+  exportedAt: string;
+  encrypted: boolean;
+  kdf?: 'PBKDF2-SHA256';
+  iterations?: number;
+  salt?: string;
+  iv?: string;
+  ciphertext?: string;
+  accounts?: Account[];
+}
+
+export interface PendingScan {
+  id: string;
+  uri: string;
+  hostname?: string;
+  scannedAt: number;
+}
+
+export interface CaptureRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  dpr: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
+}
+
+export type BgMessage =
+  | { type: 'START_SCREEN_CAPTURE'; tabId?: number; windowId?: number; screenshotDataUrl?: string; hostname?: string }
+  | { type: 'DECODE_CAPTURE_REGION'; rect?: CaptureRect; fullScreen: boolean }
+  | { type: 'CANCEL_SCREEN_CAPTURE' }
+  | { type: 'RESET_AUTOLOCK' }
+  | { type: 'LOCK_VAULT' }
+  | { type: 'CLEAR_PENDING_BADGE' };
+
+export interface BgResponse<T = unknown> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+}

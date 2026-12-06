@@ -1,1 +1,75 @@
 # Authenticator
+
+Free, open-source, local-first 2FA Authenticator browser extension for **Chrome, Microsoft Edge, and Firefox** (Manifest V3).
+
+## Features
+
+- **Live In-Browser QR Screenshot Capture** — Click **Scan** (or press `Alt+Shift+Q`) to drag a selection box over any QR code on the current webpage, or use **Scan Full Screen** for one-click detection.
+- **Image Upload, Drag-and-Drop & Clipboard Paste** — Add accounts by uploading a QR image, dragging a file into the popup, pasting an image directly with `Ctrl+V`, or pasting an `otpauth://` URI.
+- **Right-Click Context Menu Scan** — Right-click any QR image on a website and select **Scan QR code with Authenticator**.
+- **Full OTP Protocol Support** — Standard TOTP (SHA-1, SHA-256, SHA-512; 6–8 digits; custom periods), counter-based HOTP, and 5-character Steam Guard codes.
+- **Smart Domain Matching & One-Click Autofill** — Automatically surfaces accounts matching the current website at the top of the popup and fills single or split-box 2FA inputs with one click.
+- **Optional AES-256-GCM Vault Encryption** — Protect all stored secrets with a master passphrase (PBKDF2-SHA256, 600,000 iterations) and configurable auto-lock timer.
+- **Zero-Tracking Privacy** — Strictly local storage with zero external servers, zero analytics, and zero broad `<all_urls>` site permissions.
+- **Backup & Migration** — Export/import AES-256-GCM encrypted `.authbackup.json` backups, Google Authenticator `otpauth-migration://` QR codes, Aegis JSON, 2FAS JSON, and plaintext `otpauth://` lists. Also re-display any account's QR code to transfer to your phone.
+- **Productivity UX** — Instant search (`/`), folders, pinning, drag-and-drop reordering, circular countdown rings with <5s urgency & next-code preview, and automatic System / Dark / Light theming.
+
+---
+
+## Development & Building
+
+Requires **Node.js 20+**.
+
+```bash
+# Install dependencies
+npm install
+
+# Generate extension PNG icons (already committed in public/icons)
+npm run generate:icons
+
+# Run unit tests (RFC 4648/4226/6238, Google Migration, AES-GCM, QR decode)
+npm test
+
+# Type-check TypeScript
+npm run typecheck
+
+# Build for Chrome / Edge and Firefox
+npm run build
+
+# Create store-ready .zip archives in release/
+npm run package
+```
+
+Build outputs:
+- `dist/chromium/` — Manifest V3 build for **Google Chrome**, **Microsoft Edge**, **Brave**, **Vivaldi**, and other Chromium browsers.
+- `dist/firefox/` — Manifest V3 build for **Mozilla Firefox 115+**.
+- `release/authenticator-v1.0.0-chromium.zip` & `release/authenticator-v1.0.0-firefox.zip` — Clean packages ready for GitHub Releases, Edge Add-ons, Chrome Web Store, and Firefox AMO.
+
+---
+
+## Install Unpacked (Load Locally)
+
+### Chrome / Edge / Brave
+1. Run `npm install && npm run build`.
+2. Open `chrome://extensions` (or `edge://extensions`).
+3. Enable **Developer mode**.
+4. Click **Load unpacked** and select the `dist/chromium` folder.
+
+### Firefox
+1. Run `npm install && npm run build`.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on…** and select `dist/firefox/manifest.json`.
+
+---
+
+## Security Architecture
+
+- **Cryptography:** Uses the browser's native Web Crypto API (`crypto.subtle`) exclusively—zero third-party cryptography libraries.
+- **At-Rest Encryption:** Optional PBKDF2-SHA256 (600,000 iterations, 16-byte random salt) deriving a 256-bit AES-GCM key with a fresh 12-byte random IV on every write.
+- **Minimal Permissions:** Requests only `activeTab`, `scripting`, `storage`, `contextMenus`, `alarms`, and `clipboardWrite`. Never requests persistent `<all_urls>` host access.
+- **Privacy Policy:** See [PRIVACY.md](./PRIVACY.md).
+- **Store Listing Kit:** See [CHROMEWEBSTORE.md](./CHROMEWEBSTORE.md) for Chrome Web Store, Edge Add-ons, and Firefox AMO submission metadata.
+
+## License
+
+MIT — see [LICENSE](./LICENSE).

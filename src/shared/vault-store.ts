@@ -1,0 +1,451 @@
+import {
+  decryptVaultWithKey,
+  decryptVaultWithPassphrase,
+  encryptVaultWithKey,
+  encryptVaultWithPassphrase,
+  exportSessionKey,
+  importSessionKey,
+} from '../core/crypto';
+import {
+  DEFAULT_SETTINGS,
+  type Account,
+  type EncryptedVaultEnvelope,
+  type PendingScan,
+  type PlainVaultEnvelope,
+  type Settings,
+  type StoredVault,
+  type VaultPayload,
+} from '../core/types';
+import {
+  ext,
+  storageLocalGet,
+  storageLocalSet,
+  storageSessionGet,
+  storageSessionRemove,
+  storageSessionSet,
+} from './browser';
+
+const VAULT_KEY = 'authenticator_vault_v1';
+const SETTINGS_KEY = 'authenticator_settings_v1';
+const SESSION_AES_JWK_KEY = 'authenticator_session_aes_jwk';
+const SESSION_PENDING_SCANS_KEY = 'authenticator_pending_scans';
+export const AUTOLOCK_ALARM_NAME = 'authenticator_autolock';
+
+const VAULT_WRITE_LOCK_NAME = 'authenticator-vault-write';
+const PENDING_SCANS_LOCK_NAME = 'authenticator-pending-scans';
+
+interface LockManagerLike {
+  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+}
+
+function getLockManager(): LockManagerLike | null {
+  const nav = globalThis.navigator as unknown as
+    | { locks?: LockManagerLike }
+    | undefined;
+  return nav?.locks ?? null;
+}
+
+const localWriteQueues = new Map<string, Promise<unknown>>();
+
+/**
+ * Serializes storage read-modify-write operations. Web Locks coordinates across
+ * the popup, options page, and background service worker; the promise queue is
+ * a fallback for environments without Web Locks.
+ */
+async function withStorageLock<T>(name: string, task: () => Promise<T>): Promise<T> {
+  const locks = getLockManager();
+  if (locks) {
+    return locks.request(name, task);
+  }
+
+  const previous = localWriteQueues.get(name) ?? Promise.resolve();
+  const run = previous.then(task, task);
+  localWriteQueues.set(
+    name,
+    run.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return run;
+}
+
+function withVaultWriteLock<T>(task: () => Promise<T>): Promise<T> {
+  return withStorageLock(VAULT_WRITE_LOCK_NAME, task);
+}
+
+function withPendingScansLock<T>(task: () => Promise<T>): Promise<T> {
+  return withStorageLock(PENDING_SCANS_LOCK_NAME, task);
+}
+
+export interface VaultState {
+  encrypted: boolean;
+  locked: boolean;
+  accounts: Account[];
+  settings: Settings;
+  pendingScans: PendingScan[];
+}
+
+export async function getSettings(): Promise<Settings> {
+  const data = await storageLocalGet<Record<string, unknown>>([SETTINGS_KEY]);
+  const raw = data[SETTINGS_KEY] as Partial<Settings> | undefined;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...(raw ?? {}),
+  };
+}
+
+export async function saveSettings(partial: Partial<Settings>): Promise<Settings> {
+  const current = await getSettings();
+  const next: Settings = { ...current, ...partial };
+  await storageLocalSet({ [SETTINGS_KEY]: next });
+  await scheduleAutoLock(next.autoLockMinutes);
+  return next;
+}
+
+export async function getStoredVault(): Promise<StoredVault> {
+  const data = await storageLocalGet<Record<string, unknown>>([VAULT_KEY]);
+  const vault = data[VAULT_KEY] as StoredVault | undefined;
+  if (!vault) {
+    return {
+      version: 1,
+      encrypted: false,
+      payload: { version: 1, accounts: [] },
+    };
+  }
+  return vault;
+}
+
+async function getSessionCryptoKey(): Promise<CryptoKey | null> {
+  const data = await storageSessionGet<Record<string, unknown>>([SESSION_AES_JWK_KEY]);
+  const jwk = data[SESSION_AES_JWK_KEY] as JsonWebKey | undefined;
+  if (!jwk) return null;
+  try {
+    return await importSessionKey(jwk);
+  } catch {
+    await storageSessionRemove(SESSION_AES_JWK_KEY);
+    return null;
+  }
+}
+
+const ACTIVITY_THROTTLE_MS = 15_000;
+let lastActivityResetAt = 0;
+
+export async function scheduleAutoLock(minutes?: number): Promise<void> {
+  const vault = await getStoredVault();
+  if (!vault.encrypted) {
+    await ext.alarms.clear(AUTOLOCK_ALARM_NAME);
+    return;
+  }
+
+  const key = await getSessionCryptoKey();
+  if (!key) {
+    await ext.alarms.clear(AUTOLOCK_ALARM_NAME);
+    return;
+  }
+
+  const delay = minutes ?? (await getSettings()).autoLockMinutes;
+  await ext.alarms.clear(AUTOLOCK_ALARM_NAME);
+  if (delay > 0) {
+    await ext.alarms.create(AUTOLOCK_ALARM_NAME, { delayInMinutes: delay });
+  }
+  lastActivityResetAt = Date.now();
+}
+
+/**
+ * Resets the inactivity auto-lock timer in response to user activity.
+ * Throttled by default for passive pointer/keyboard events; pass `{ force: true }`
+ * for discrete actions like copying or autofilling a code.
+ */
+export async function touchVaultActivity(options: { force?: boolean } = {}): Promise<boolean> {
+  const now = Date.now();
+  if (!options.force && now - lastActivityResetAt < ACTIVITY_THROTTLE_MS) {
+    return false;
+  }
+  lastActivityResetAt = now;
+  await scheduleAutoLock();
+  return true;
+}
+
+export async function lockVault(): Promise<void> {
+  lastActivityResetAt = 0;
+  await storageSessionRemove(SESSION_AES_JWK_KEY);
+  await ext.alarms.clear(AUTOLOCK_ALARM_NAME);
+}
+
+const PENDING_SCAN_TTL_MS = 5 * 60 * 1000;
+
+async function readPendingScans(): Promise<PendingScan[]> {
+  const data = await storageSessionGet<Record<string, unknown>>([SESSION_PENDING_SCANS_KEY]);
+  return (data[SESSION_PENDING_SCANS_KEY] as PendingScan[] | undefined) ?? [];
+}
+
+function prunePendingScans(scans: PendingScan[]): PendingScan[] {
+  const cutoff = Date.now() - PENDING_SCAN_TTL_MS;
+  return scans.filter((item) => item.scannedAt >= cutoff);
+}
+
+async function readFreshPendingScans(): Promise<PendingScan[]> {
+  const raw = await readPendingScans();
+  const fresh = prunePendingScans(raw);
+  if (fresh.length !== raw.length) {
+    await storageSessionSet({ [SESSION_PENDING_SCANS_KEY]: fresh });
+  }
+  return fresh;
+}
+
+export async function getPendingScans(): Promise<PendingScan[]> {
+  return withPendingScansLock(readFreshPendingScans);
+}
+
+export async function addPendingScan(uri: string, hostname?: string): Promise<PendingScan[]> {
+  return withPendingScansLock(async () => {
+    const current = await readFreshPendingScans();
+    const next: PendingScan[] = [
+      ...current,
+      {
+        id: crypto.randomUUID(),
+        uri,
+        hostname,
+        scannedAt: Date.now(),
+      },
+    ];
+    await storageSessionSet({ [SESSION_PENDING_SCANS_KEY]: next });
+    return next;
+  });
+}
+
+/**
+ * Removes only the given pending scans and returns the remaining fresh scans.
+ * Scans added concurrently are preserved.
+ */
+export async function removePendingScans(ids: Iterable<string>): Promise<PendingScan[]> {
+  const idSet = new Set(ids);
+  if (idSet.size === 0) return getPendingScans();
+
+  return withPendingScansLock(async () => {
+    const raw = await readPendingScans();
+    const cutoff = Date.now() - PENDING_SCAN_TTL_MS;
+    const next = raw.filter((scan) => scan.scannedAt >= cutoff && !idSet.has(scan.id));
+    if (next.length !== raw.length) {
+      if (next.length === 0) {
+        await storageSessionRemove(SESSION_PENDING_SCANS_KEY);
+      } else {
+        await storageSessionSet({ [SESSION_PENDING_SCANS_KEY]: next });
+      }
+    }
+    return next;
+  });
+}
+
+export async function clearPendingScans(): Promise<void> {
+  await withPendingScansLock(async () => {
+    await storageSessionRemove(SESSION_PENDING_SCANS_KEY);
+  });
+}
+
+/**
+ * Loads full VaultState (checking encryption & session unlock status).
+ */
+export async function loadVaultState(): Promise<VaultState> {
+  const [vault, settings, pendingScans] = await Promise.all([
+    getStoredVault(),
+    getSettings(),
+    getPendingScans(),
+  ]);
+
+  if (!vault.encrypted) {
+    return {
+      encrypted: false,
+      locked: false,
+      accounts: vault.payload.accounts,
+      settings,
+      pendingScans,
+    };
+  }
+
+  const key = await getSessionCryptoKey();
+  if (!key) {
+    return {
+      encrypted: true,
+      locked: true,
+      accounts: [],
+      settings,
+      pendingScans,
+    };
+  }
+
+  try {
+    const payload = await decryptVaultWithKey(vault, key);
+    await scheduleAutoLock(settings.autoLockMinutes);
+    return {
+      encrypted: true,
+      locked: false,
+      accounts: payload.accounts,
+      settings,
+      pendingScans,
+    };
+  } catch {
+    await lockVault();
+    return {
+      encrypted: true,
+      locked: true,
+      accounts: [],
+      settings,
+      pendingScans,
+    };
+  }
+}
+
+/**
+ * Unlocks an encrypted vault with the user's master passphrase.
+ */
+export async function unlockVault(passphrase: string): Promise<Account[]> {
+  return withVaultWriteLock(async () => {
+    const vault = await getStoredVault();
+    if (!vault.encrypted) {
+      return vault.payload.accounts;
+    }
+
+    const { payload, key } = await decryptVaultWithPassphrase(vault, passphrase);
+    const jwk = await exportSessionKey(key);
+    await storageSessionSet({ [SESSION_AES_JWK_KEY]: jwk });
+    await scheduleAutoLock();
+    return payload.accounts;
+  });
+}
+
+async function readAccountsForWrite(): Promise<{ vault: StoredVault; accounts: Account[] }> {
+  const vault = await getStoredVault();
+  if (!vault.encrypted) {
+    return { vault, accounts: vault.payload.accounts };
+  }
+
+  const key = await getSessionCryptoKey();
+  if (!key) {
+    throw new Error('Vault is locked. Unlock your vault before making changes.');
+  }
+
+  const payload = await decryptVaultWithKey(vault, key);
+  return { vault, accounts: payload.accounts };
+}
+
+async function writeAccounts(vault: StoredVault, accounts: Account[]): Promise<void> {
+  const payload: VaultPayload = { version: 1, accounts };
+
+  if (!vault.encrypted) {
+    const plain: PlainVaultEnvelope = {
+      version: 1,
+      encrypted: false,
+      payload,
+    };
+    await storageLocalSet({ [VAULT_KEY]: plain });
+    return;
+  }
+
+  const key = await getSessionCryptoKey();
+  if (!key) {
+    throw new Error('Vault is locked. Unlock your vault before making changes.');
+  }
+
+  const encrypted: EncryptedVaultEnvelope = await encryptVaultWithKey(
+    payload,
+    key,
+    vault.salt,
+    vault.iterations,
+  );
+  await storageLocalSet({ [VAULT_KEY]: encrypted });
+  await scheduleAutoLock();
+}
+
+/**
+ * Applies an account mutation against the latest stored vault under a
+ * cross-context lock, so concurrent popup/options saves cannot overwrite each
+ * other. The updater must derive the next list from the `latest` argument.
+ */
+export async function mutateAccounts(
+  updater: (accounts: Account[]) => Account[] | Promise<Account[]>,
+): Promise<Account[]> {
+  return withVaultWriteLock(async () => {
+    const { vault, accounts } = await readAccountsForWrite();
+    const next = await updater(accounts);
+    await writeAccounts(vault, next);
+    return next;
+  });
+}
+
+/**
+ * Enables AES-256-GCM encryption on a plaintext vault with a new master passphrase.
+ */
+export async function enableVaultEncryption(passphrase: string): Promise<void> {
+  await withVaultWriteLock(async () => {
+    const state = await loadVaultState();
+    if (state.locked) {
+      throw new Error('Unlock the vault first');
+    }
+
+    const payload: VaultPayload = { version: 1, accounts: state.accounts };
+    const { envelope, key } = await encryptVaultWithPassphrase(payload, passphrase);
+    const jwk = await exportSessionKey(key);
+    await storageLocalSet({ [VAULT_KEY]: envelope });
+    await storageSessionSet({ [SESSION_AES_JWK_KEY]: jwk });
+    await scheduleAutoLock();
+  });
+}
+
+/**
+ * Changes the master passphrase on an already-encrypted vault.
+ */
+export async function changeVaultPassphrase(
+  currentPassphrase: string,
+  newPassphrase: string,
+): Promise<void> {
+  await withVaultWriteLock(async () => {
+    const vault = await getStoredVault();
+    if (!vault.encrypted) {
+      throw new Error('Vault encryption is not enabled');
+    }
+
+    const { payload } = await decryptVaultWithPassphrase(vault, currentPassphrase);
+    const { envelope, key } = await encryptVaultWithPassphrase(payload, newPassphrase);
+    const jwk = await exportSessionKey(key);
+    await storageLocalSet({ [VAULT_KEY]: envelope });
+    await storageSessionSet({ [SESSION_AES_JWK_KEY]: jwk });
+    await scheduleAutoLock();
+  });
+}
+
+/**
+ * Disables vault encryption after verifying the current master passphrase.
+ */
+export async function disableVaultEncryption(currentPassphrase: string): Promise<void> {
+  await withVaultWriteLock(async () => {
+    const vault = await getStoredVault();
+    if (!vault.encrypted) return;
+
+    const { payload } = await decryptVaultWithPassphrase(vault, currentPassphrase);
+    const plain: PlainVaultEnvelope = {
+      version: 1,
+      encrypted: false,
+      payload,
+    };
+    await storageLocalSet({ [VAULT_KEY]: plain });
+    await lockVault();
+  });
+}
+
+/**
+ * Wipes the entire vault back to an empty unencrypted state.
+ */
+export async function wipeVault(): Promise<void> {
+  await withVaultWriteLock(async () => {
+    const empty: PlainVaultEnvelope = {
+      version: 1,
+      encrypted: false,
+      payload: { version: 1, accounts: [] },
+    };
+    await storageLocalSet({ [VAULT_KEY]: empty });
+    await clearPendingScans();
+    await lockVault();
+  });
+}

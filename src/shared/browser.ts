@@ -1,0 +1,49 @@
+/**
+ * Cross-browser WebExtension API adapter supporting Chrome, Edge, and Firefox MV3.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const globalExt = (globalThis as any).browser ?? (globalThis as any).chrome;
+
+export const ext: typeof chrome = globalExt;
+
+export async function storageLocalGet<T extends Record<string, unknown>>(
+  keys: string | string[],
+): Promise<T> {
+  return (await ext.storage.local.get(keys)) as T;
+}
+
+export async function storageLocalSet(items: Record<string, unknown>): Promise<void> {
+  await ext.storage.local.set(items);
+}
+
+export async function storageLocalRemove(keys: string | string[]): Promise<void> {
+  await ext.storage.local.remove(keys);
+}
+
+export async function storageSessionGet<T extends Record<string, unknown>>(
+  keys: string | string[],
+): Promise<T> {
+  if (!ext.storage.session) {
+    return {} as T;
+  }
+  return (await ext.storage.session.get(keys)) as T;
+}
+
+export async function storageSessionSet(items: Record<string, unknown>): Promise<void> {
+  if (!ext.storage.session) return;
+  await ext.storage.session.set(items);
+}
+
+export async function storageSessionRemove(keys: string | string[]): Promise<void> {
+  if (!ext.storage.session) return;
+  await ext.storage.session.remove(keys);
+}
+
+export async function getActiveTab(): Promise<chrome.tabs.Tab | null> {
+  const tabs = await ext.tabs.query({ active: true, currentWindow: true });
+  return tabs[0] ?? null;
+}
+
+export async function sendRuntimeMessage<T = unknown>(message: unknown): Promise<T> {
+  return (await ext.runtime.sendMessage(message)) as T;
+}

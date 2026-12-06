@@ -1,0 +1,891 @@
+import QRCode from 'qrcode';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { createBackupFile } from '../core/crypto';
+import {
+  buildGoogleMigrationUri,
+  partitionGoogleMigrationAccounts,
+} from '../core/google-migration';
+import {
+  createAccountFromParsed,
+  exportPlaintextUris,
+  mergeImportedAccounts,
+  parseImportText,
+} from '../core/importers';
+import { decodeQrFromBlob, parseScannedQrPayload } from '../core/qr-decode';
+import {
+  DEFAULT_SETTINGS,
+  type Account,
+  type Settings,
+  type ThemePreference,
+} from '../core/types';
+import { ext, sendRuntimeMessage } from '../shared/browser';
+import {
+  LockIcon,
+  QrIcon,
+  SettingsIcon,
+  ShieldIcon,
+  TrashIcon,
+  UploadIcon,
+} from '../shared/Icons';
+import { applyTheme } from '../shared/theme';
+import { useAutoLockActivity } from '../shared/useAutoLockActivity';
+import {
+  changeVaultPassphrase,
+  disableVaultEncryption,
+  enableVaultEncryption,
+  loadVaultState,
+  lockVault,
+  mutateAccounts,
+  saveSettings,
+  touchVaultActivity,
+  unlockVault,
+  wipeVault,
+} from '../shared/vault-store';
+
+type Section = 'security' | 'backup' | 'appearance' | 'accounts';
+
+function downloadTextFile(filename: string, content: string, mime = 'application/json'): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function OptionsApp() {
+  const [section, setSection] = useState<Section>('security');
+  const [loading, setLoading] = useState(true);
+  const [encrypted, setEncrypted] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [systemDark, setSystemDark] = useState(
+    () => window.matchMedia('(prefers-color-scheme: dark)').matches,
+  );
+
+  const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
+
+  // Unlock form
+  const [unlockInput, setUnlockInput] = useState('');
+
+  // Security forms
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+  const [currentPass, setCurrentPass] = useState('');
+  const [disablePass, setDisablePass] = useState('');
+
+  // Backup / Import state
+  const [exportPass, setExportPass] = useState('');
+  const [importText, setImportText] = useState('');
+  const [importPass, setImportPass] = useState('');
+  const [needsImportPass, setNeedsImportPass] = useState(false);
+  const [migrationQrUrl, setMigrationQrUrl] = useState<string>('');
+
+  // Wipe confirmation
+  const [wipeConfirm, setWipeConfirm] = useState('');
+
+  const refresh = useCallback(async () => {
+    const state = await loadVaultState();
+    setEncrypted(state.encrypted);
+    setLocked(state.locked);
+    setAccounts(state.accounts);
+    setSettings(state.settings);
+    applyTheme(state.settings.theme);
+    setLoading(false);
+  }, []);
+
+  useAutoLockActivity(encrypted && !locked);
+
+  useEffect(() => {
+    void refresh();
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener('change', onChange);
+
+    const onStorageChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName === 'local' || areaName === 'session') {
+        if (
+          'authenticator_vault_v1' in changes ||
+          'authenticator_settings_v1' in changes ||
+          'authenticator_session_aes_jwk' in changes
+        ) {
+          void refresh();
+        }
+      }
+    };
+    ext.storage.onChanged.addListener(onStorageChanged);
+
+    return () => {
+      mq.removeEventListener('change', onChange);
+      ext.storage.onChanged.removeListener(onStorageChanged);
+    };
+  }, [refresh]);
+
+  async function handleUnlock(e: FormEvent): Promise<void> {
+    e.preventDefault();
+    setNotice(null);
+    try {
+      const accs = await unlockVault(unlockInput);
+      setAccounts(accs);
+      setLocked(false);
+      setUnlockInput('');
+      setNotice({ type: 'success', text: 'Vault unlocked.' });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Incorrect passphrase',
+      });
+    }
+  }
+
+  async function handleEnableEncryption(e: FormEvent): Promise<void> {
+    e.preventDefault();
+    setNotice(null);
+    if (newPass.length < 8) {
+      setNotice({ type: 'error', text: 'Use a master passphrase of at least 8 characters.' });
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setNotice({ type: 'error', text: 'Passphrases do not match.' });
+      return;
+    }
+    try {
+      await enableVaultEncryption(newPass);
+      setEncrypted(true);
+      setNewPass('');
+      setConfirmPass('');
+      setNotice({ type: 'success', text: 'AES-256-GCM vault encryption is now enabled!' });
+    } catch (err) {
+      setNotice({ type: 'error', text: err instanceof Error ? err.message : 'Failed to enable encryption' });
+    }
+  }
+
+  async function handleChangePassphrase(e: FormEvent): Promise<void> {
+    e.preventDefault();
+    setNotice(null);
+    if (newPass.length < 8) {
+      setNotice({ type: 'error', text: 'New passphrase must be at least 8 characters.' });
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setNotice({ type: 'error', text: 'New passphrases do not match.' });
+      return;
+    }
+    try {
+      await changeVaultPassphrase(currentPass, newPass);
+      setCurrentPass('');
+      setNewPass('');
+      setConfirmPass('');
+      setNotice({ type: 'success', text: 'Master passphrase updated successfully.' });
+    } catch (err) {
+      setNotice({ type: 'error', text: err instanceof Error ? err.message : 'Could not change passphrase' });
+    }
+  }
+
+  async function handleDisableEncryption(e: FormEvent): Promise<void> {
+    e.preventDefault();
+    setNotice(null);
+    try {
+      await disableVaultEncryption(disablePass);
+      setEncrypted(false);
+      setDisablePass('');
+      setNotice({ type: 'warning', text: 'Vault encryption disabled. Accounts are now stored locally without a passphrase.' });
+    } catch (err) {
+      setNotice({ type: 'error', text: err instanceof Error ? err.message : 'Incorrect passphrase' });
+    }
+  }
+
+  async function handleUpdateSettings(partial: Partial<Settings>): Promise<void> {
+    const updated = await saveSettings(partial);
+    setSettings(updated);
+    if (partial.theme) {
+      applyTheme(partial.theme);
+    }
+  }
+
+  async function handleExportEncrypted(): Promise<void> {
+    setNotice(null);
+    if (exportPass.length < 6) {
+      setNotice({ type: 'error', text: 'Enter a backup password (at least 6 characters).' });
+      return;
+    }
+    const backup = await createBackupFile(accounts, exportPass);
+    if (encrypted && !locked) {
+      await touchVaultActivity({ force: true });
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(
+      `authenticator-backup-${stamp}.authbackup.json`,
+      JSON.stringify(backup, null, 2),
+    );
+    setExportPass('');
+    setNotice({ type: 'success', text: `Exported ${accounts.length} account(s) to encrypted backup.` });
+  }
+
+  function handleExportPlaintextUris(): void {
+    const content = exportPlaintextUris(accounts);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(`authenticator-uris-${stamp}.txt`, content, 'text/plain');
+    setNotice({
+      type: 'warning',
+      text: 'Exported unencrypted otpauth:// URIs. Store this file securely and delete it when done.',
+    });
+  }
+
+  async function handleGenerateMigrationQr(): Promise<void> {
+    setNotice(null);
+    if (accounts.length === 0) {
+      setNotice({ type: 'warning', text: 'No accounts to export.' });
+      return;
+    }
+
+    const { compatible, incompatible } = partitionGoogleMigrationAccounts(accounts);
+    if (compatible.length === 0) {
+      setMigrationQrUrl('');
+      const summary = incompatible
+        .map(({ account, reasons }) => `${account.issuer} (${reasons.join(', ')})`)
+        .join('; ');
+      setNotice({
+        type: 'warning',
+        text: `None of your accounts can be exported via Google Authenticator Migration QR: ${summary}. Use Encrypted Backup (.authbackup.json) or Plaintext otpauth:// export instead.`,
+      });
+      return;
+    }
+
+    const batch = compatible.slice(0, 10);
+    const uri = buildGoogleMigrationUri(batch);
+    const dataUrl = await QRCode.toDataURL(uri, {
+      width: 280,
+      margin: 2,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    });
+    if (encrypted && !locked) {
+      await touchVaultActivity({ force: true });
+    }
+    setMigrationQrUrl(dataUrl);
+
+    const warnings: string[] = [];
+    if (incompatible.length > 0) {
+      const skipped = incompatible
+        .map(({ account, reasons }) => `${account.issuer} (${reasons.join(', ')})`)
+        .join('; ');
+      warnings.push(
+        `Skipped ${incompatible.length} incompatible account(s): ${skipped}. Use Encrypted Backup (.authbackup.json) or Plaintext otpauth:// export to preserve custom settings.`,
+      );
+    }
+    if (compatible.length > 10) {
+      warnings.push(
+        `Showing first 10 of ${compatible.length} compatible accounts to keep the QR code scannable. Use Encrypted Backup for full vaults.`,
+      );
+    }
+    if (warnings.length > 0) {
+      setNotice({ type: 'warning', text: warnings.join(' ') });
+    }
+  }
+
+  async function runTextImport(content: string, password?: string): Promise<void> {
+    setNotice(null);
+    try {
+      const { accounts: incoming, errors } = await parseImportText(content, password);
+      if (incoming.length === 0) {
+        setNotice({ type: 'error', text: errors[0] || 'No valid accounts found to import.' });
+        return;
+      }
+      let addedCount = 0;
+      let skippedDuplicates = 0;
+      const merged = await mutateAccounts((latest) => {
+        const result = mergeImportedAccounts(latest, incoming);
+        addedCount = result.added.length;
+        skippedDuplicates = result.skippedDuplicates;
+        return result.merged;
+      });
+      setAccounts(merged);
+      setImportText('');
+      setImportPass('');
+      setNeedsImportPass(false);
+      setNotice({
+        type: 'success',
+        text: `Imported ${addedCount} account(s)${skippedDuplicates ? ` (${skippedDuplicates} duplicate skipped)` : ''}.`,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === 'PASSWORD_REQUIRED') {
+        setNeedsImportPass(true);
+        setNotice({ type: 'warning', text: 'This backup is encrypted. Enter its password below and click Import.' });
+      } else {
+        setNotice({ type: 'error', text: msg });
+      }
+    }
+  }
+
+  async function handleImportQrImage(file: File): Promise<void> {
+    setNotice(null);
+    try {
+      const decoded = await decodeQrFromBlob(file);
+      if (!decoded) {
+        setNotice({ type: 'error', text: 'No QR code detected in that image.' });
+        return;
+      }
+      const parsed = parseScannedQrPayload(decoded);
+      const incoming = parsed.map((p) => createAccountFromParsed(p));
+      let addedCount = 0;
+      let skippedDuplicates = 0;
+      const merged = await mutateAccounts((latest) => {
+        const result = mergeImportedAccounts(latest, incoming);
+        addedCount = result.added.length;
+        skippedDuplicates = result.skippedDuplicates;
+        return result.merged;
+      });
+      setAccounts(merged);
+      setNotice({
+        type: 'success',
+        text: `Imported ${addedCount} account(s) from QR image${skippedDuplicates ? ` (${skippedDuplicates} duplicate skipped)` : ''}.`,
+      });
+    } catch (err) {
+      setNotice({ type: 'error', text: err instanceof Error ? err.message : 'Failed to decode QR image' });
+    }
+  }
+
+  async function handleDeleteAccount(id: string): Promise<void> {
+    const next = await mutateAccounts((latest) => latest.filter((a) => a.id !== id));
+    setAccounts(next);
+    setNotice({ type: 'success', text: 'Account removed.' });
+  }
+
+  async function handleWipeVault(e: FormEvent): Promise<void> {
+    e.preventDefault();
+    if (wipeConfirm.trim().toUpperCase() !== 'DELETE') return;
+    await wipeVault();
+    setAccounts([]);
+    setEncrypted(false);
+    setLocked(false);
+    setWipeConfirm('');
+    setNotice({ type: 'warning', text: 'Vault wiped cleanly.' });
+  }
+
+  if (loading) {
+    return (
+      <div className="options-shell">
+        <p style={{ color: 'var(--text-secondary)' }}>Loading Vault Manager…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="options-shell">
+      <header className="options-topbar">
+        <div className="options-brand">
+          <div className="options-brand-mark">
+            <ShieldIcon size={20} />
+          </div>
+          <div>
+            <h1>Authenticator — Vault & Settings</h1>
+            <p>100% local, open-source 2FA manager · Zero cloud tracking</p>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span className={`badge-pill${encrypted ? ' encrypted' : ''}`}>
+            {encrypted ? (locked ? '🔒 Encrypted (Locked)' : '🔓 Encrypted (Unlocked)') : 'Local Unencrypted'}
+          </span>
+          {encrypted && !locked && (
+            <button
+              type="button"
+              className="btn"
+              onClick={async () => {
+                await lockVault();
+                await sendRuntimeMessage({ type: 'LOCK_VAULT' });
+                setLocked(true);
+                setAccounts([]);
+              }}
+            >
+              <LockIcon size={14} /> Lock Vault
+            </button>
+          )}
+        </div>
+      </header>
+
+      {notice && <div className={`alert alert-${notice.type}`}>{notice.text}</div>}
+
+      {locked ? (
+        <div className="card" style={{ maxWidth: 420, margin: '40px auto' }}>
+          <h2>Unlock Vault</h2>
+          <p className="card-desc">
+            Enter your master passphrase to manage accounts, backups, and security settings.
+          </p>
+          <form onSubmit={(e) => void handleUnlock(e)}>
+            <div className="field">
+              <label htmlFor="opt-unlock">Master Passphrase</label>
+              <input
+                id="opt-unlock"
+                type="password"
+                className="input"
+                value={unlockInput}
+                onChange={(e) => setUnlockInput(e.target.value)}
+                autoFocus
+                required
+              />
+            </div>
+            <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
+              Unlock Vault
+            </button>
+          </form>
+        </div>
+      ) : (
+        <div className="options-layout">
+          <nav className="options-nav" aria-label="Settings sections">
+            <button
+              type="button"
+              className={`nav-btn${section === 'security' ? ' active' : ''}`}
+              onClick={() => setSection('security')}
+            >
+              <LockIcon size={15} /> Security & Lock
+            </button>
+            <button
+              type="button"
+              className={`nav-btn${section === 'backup' ? ' active' : ''}`}
+              onClick={() => setSection('backup')}
+            >
+              <UploadIcon size={15} /> Backup & Migration
+            </button>
+            <button
+              type="button"
+              className={`nav-btn${section === 'appearance' ? ' active' : ''}`}
+              onClick={() => setSection('appearance')}
+            >
+              <SettingsIcon size={15} /> Appearance & UX
+            </button>
+            <button
+              type="button"
+              className={`nav-btn${section === 'accounts' ? ' active' : ''}`}
+              onClick={() => setSection('accounts')}
+            >
+              <QrIcon size={15} /> Accounts ({accounts.length})
+            </button>
+          </nav>
+
+          <div>
+            {section === 'security' && (
+              <>
+                <div className="card">
+                  <h2>{encrypted ? 'Change Master Passphrase' : 'Enable Vault Encryption'}</h2>
+                  <p className="card-desc">
+                    Encrypts all stored 2FA secrets using AES-256-GCM with a key derived via PBKDF2-SHA256 (600,000 iterations). Your passphrase is never stored.
+                  </p>
+
+                  {!encrypted ? (
+                    <form onSubmit={(e) => void handleEnableEncryption(e)}>
+                      <div className="form-row">
+                        <div className="field">
+                          <label htmlFor="sec-new-pass">Master Passphrase</label>
+                          <input
+                            id="sec-new-pass"
+                            type="password"
+                            className="input"
+                            minLength={8}
+                            value={newPass}
+                            onChange={(e) => setNewPass(e.target.value)}
+                            placeholder="At least 8 characters"
+                            required
+                          />
+                        </div>
+                        <div className="field">
+                          <label htmlFor="sec-confirm-pass">Confirm Passphrase</label>
+                          <input
+                            id="sec-confirm-pass"
+                            type="password"
+                            className="input"
+                            minLength={8}
+                            value={confirmPass}
+                            onChange={(e) => setConfirmPass(e.target.value)}
+                            placeholder="Repeat passphrase"
+                            required
+                          />
+                        </div>
+                      </div>
+                      <button type="submit" className="btn btn-primary">
+                        Enable AES-256 Encryption
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={(e) => void handleChangePassphrase(e)}>
+                      <div className="field">
+                        <label htmlFor="sec-curr-pass">Current Passphrase</label>
+                        <input
+                          id="sec-curr-pass"
+                          type="password"
+                          className="input"
+                          value={currentPass}
+                          onChange={(e) => setCurrentPass(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="form-row">
+                        <div className="field">
+                          <label htmlFor="sec-next-pass">New Passphrase</label>
+                          <input
+                            id="sec-next-pass"
+                            type="password"
+                            className="input"
+                            minLength={8}
+                            value={newPass}
+                            onChange={(e) => setNewPass(e.target.value)}
+                            required
+                          />
+                        </div>
+                        <div className="field">
+                          <label htmlFor="sec-next-confirm">Confirm New Passphrase</label>
+                          <input
+                            id="sec-next-confirm"
+                            type="password"
+                            className="input"
+                            minLength={8}
+                            value={confirmPass}
+                            onChange={(e) => setConfirmPass(e.target.value)}
+                            required
+                          />
+                        </div>
+                      </div>
+                      <button type="submit" className="btn btn-primary">
+                        Update Passphrase
+                      </button>
+                    </form>
+                  )}
+                </div>
+
+                {encrypted && (
+                  <>
+                    <div className="card">
+                      <h2>Auto-Lock Timer</h2>
+                      <p className="card-desc">
+                        Automatically clear the decrypted session key after inactivity.
+                      </p>
+                      <div className="field" style={{ maxWidth: 260 }}>
+                        <label htmlFor="autolock-select">Lock vault after</label>
+                        <select
+                          id="autolock-select"
+                          className="select"
+                          value={settings.autoLockMinutes}
+                          onChange={(e) =>
+                            void handleUpdateSettings({ autoLockMinutes: Number(e.target.value) })
+                          }
+                        >
+                          <option value={1}>1 minute</option>
+                          <option value={5}>5 minutes</option>
+                          <option value={15}>15 minutes</option>
+                          <option value={30}>30 minutes</option>
+                          <option value={60}>1 hour</option>
+                          <option value={0}>Only when browser closes</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="card">
+                      <h2>Disable Encryption</h2>
+                      <p className="card-desc">
+                        Verify your current passphrase to return to an unencrypted local vault.
+                      </p>
+                      <form
+                        onSubmit={(e) => void handleDisableEncryption(e)}
+                        style={{ display: 'flex', gap: 10, maxWidth: 420 }}
+                      >
+                        <input
+                          type="password"
+                          className="input"
+                          placeholder="Current master passphrase"
+                          value={disablePass}
+                          onChange={(e) => setDisablePass(e.target.value)}
+                          required
+                        />
+                        <button type="submit" className="btn btn-danger">
+                          Disable
+                        </button>
+                      </form>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+
+            {section === 'backup' && (
+              <>
+                <div className="card">
+                  <h2>Export Vault</h2>
+                  <p className="card-desc">
+                    Create an encrypted backup file (recommended) or export directly to Google Authenticator via QR code.
+                  </p>
+
+                  <div className="field" style={{ maxWidth: 380 }}>
+                    <label htmlFor="export-pass">Backup Password (AES-256-GCM)</label>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        id="export-pass"
+                        type="password"
+                        className="input"
+                        placeholder="Choose a strong backup password"
+                        value={exportPass}
+                        onChange={(e) => setExportPass(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={accounts.length === 0}
+                        onClick={() => void handleExportEncrypted()}
+                      >
+                        Export Encrypted
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={accounts.length === 0}
+                      onClick={() => void handleGenerateMigrationQr()}
+                    >
+                      <QrIcon size={14} /> Show Google Authenticator Migration QR
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={accounts.length === 0}
+                      onClick={handleExportPlaintextUris}
+                    >
+                      Export Plaintext otpauth:// (.txt)
+                    </button>
+                  </div>
+
+                  {migrationQrUrl && (
+                    <div className="migration-qr-wrap">
+                      <img src={migrationQrUrl} alt="Google Authenticator Migration QR" />
+                      <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                        Scan in Google Authenticator → Transfer accounts → Import accounts
+                      </span>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => setMigrationQrUrl('')}
+                      >
+                        Hide QR
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="card">
+                  <h2>Import Accounts</h2>
+                  <p className="card-desc">
+                    Supports Authenticator encrypted backups (<code>.authbackup.json</code>), Google Authenticator migration QR images or URIs, Aegis JSON, 2FAS JSON, and <code>otpauth://</code> text lists.
+                  </p>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+                    <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
+                      <UploadIcon size={14} /> Import Backup / JSON / .txt File
+                      <input
+                        type="file"
+                        accept=".json,.txt,.authbackup"
+                        hidden
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          void (async () => {
+                            const text = await file.text();
+                            setImportText(text);
+                            await runTextImport(text, importPass || undefined);
+                          })();
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+
+                    <label className="btn" style={{ cursor: 'pointer' }}>
+                      <QrIcon size={14} /> Import QR / Google Migration Image
+                      <input
+                        type="file"
+                        accept="image/*"
+                        hidden
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void handleImportQrImage(file);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="import-paste">Or paste JSON / otpauth:// / otpauth-migration:// URIs</label>
+                    <textarea
+                      id="import-paste"
+                      className="textarea"
+                      placeholder="otpauth://totp/..."
+                      value={importText}
+                      onChange={(e) => setImportText(e.target.value)}
+                    />
+                  </div>
+
+                  {needsImportPass && (
+                    <div className="field" style={{ maxWidth: 320 }}>
+                      <label htmlFor="import-pass">Encrypted Backup Password</label>
+                      <input
+                        id="import-pass"
+                        type="password"
+                        className="input"
+                        value={importPass}
+                        onChange={(e) => setImportPass(e.target.value)}
+                        autoFocus
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={!importText.trim()}
+                    onClick={() => void runTextImport(importText, importPass || undefined)}
+                  >
+                    Import Pasted Data
+                  </button>
+                </div>
+              </>
+            )}
+
+            {section === 'appearance' && (
+              <div className="card">
+                <h2>Appearance & Behavior</h2>
+                <p className="card-desc">
+                  Customize theme and productivity options across Chrome, Edge, and Firefox.
+                </p>
+
+                <div className="field">
+                  <label>Color Theme</label>
+                  <div className="theme-grid">
+                    {(
+                      [
+                        {
+                          value: 'system',
+                          title: 'System',
+                          desc: `Follow OS (currently ${systemDark ? 'dark' : 'light'})`,
+                        },
+                        { value: 'dark', title: 'Dark', desc: 'High-contrast dark security UI' },
+                        { value: 'light', title: 'Light', desc: 'Clean bright workspace' },
+                      ] as { value: ThemePreference; title: string; desc: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`theme-card${settings.theme === opt.value ? ' active' : ''}`}
+                        onClick={() => void handleUpdateSettings({ theme: opt.value })}
+                      >
+                        <strong>{opt.title}</strong>
+                        <span>{opt.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="toggle-row" style={{ marginTop: 14 }}>
+                  <div>
+                    <label htmlFor="next-code-toggle">Show Next Code Preview</label>
+                    <small>Preview the upcoming token when 5 seconds or less remain.</small>
+                  </div>
+                  <input
+                    id="next-code-toggle"
+                    type="checkbox"
+                    checked={settings.showNextCode}
+                    onChange={(e) =>
+                      void handleUpdateSettings({ showNextCode: e.target.checked })
+                    }
+                  />
+                </div>
+              </div>
+            )}
+
+            {section === 'accounts' && (
+              <>
+                <div className="card">
+                  <h2>Stored Accounts ({accounts.length})</h2>
+                  <p className="card-desc">
+                    Overview of all 2FA tokens, folders, and associated website domains.
+                  </p>
+
+                  {accounts.length === 0 ? (
+                    <p style={{ color: 'var(--text-secondary)' }}>
+                      Your vault is empty. Click the Authenticator toolbar icon to scan or add accounts.
+                    </p>
+                  ) : (
+                    <table className="vault-table">
+                      <thead>
+                        <tr>
+                          <th>Service</th>
+                          <th>Account</th>
+                          <th>Type</th>
+                          <th>Folder</th>
+                          <th>Domains</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {accounts.map((acc) => (
+                          <tr key={acc.id}>
+                            <td><strong>{acc.issuer}</strong></td>
+                            <td>{acc.label}</td>
+                            <td><span className="badge-pill">{acc.type.toUpperCase()}</span></td>
+                            <td>{acc.folder || '—'}</td>
+                            <td>{acc.domains.join(', ') || 'Auto'}</td>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn-icon"
+                                title="Delete account"
+                                aria-label={`Delete ${acc.issuer}`}
+                                onClick={() => void handleDeleteAccount(acc.id)}
+                              >
+                                <TrashIcon size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+
+                <div className="card" style={{ borderColor: 'var(--danger)' }}>
+                  <h2 style={{ color: 'var(--danger)' }}>Danger Zone — Wipe Vault</h2>
+                  <p className="card-desc">
+                    Permanently deletes all accounts and resets encryption settings. Type <strong>DELETE</strong> to confirm.
+                  </p>
+                  <form
+                    onSubmit={(e) => void handleWipeVault(e)}
+                    style={{ display: 'flex', gap: 10, maxWidth: 380 }}
+                  >
+                    <input
+                      className="input"
+                      placeholder="Type DELETE"
+                      value={wipeConfirm}
+                      onChange={(e) => setWipeConfirm(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="btn btn-danger"
+                      disabled={wipeConfirm.trim().toUpperCase() !== 'DELETE'}
+                    >
+                      Wipe Vault
+                    </button>
+                  </form>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,747 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { extractHostname, getMatchingAccounts } from '../core/domain-match';
+import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
+import { generateAccountCode, type GeneratedCodeInfo } from '../core/otp';
+import { parseScannedQrPayload } from '../core/qr-decode';
+import {
+  DEFAULT_SETTINGS,
+  type Account,
+  type BgResponse,
+  type PendingScan,
+  type Settings,
+} from '../core/types';
+import { ext, getActiveTab, sendRuntimeMessage } from '../shared/browser';
+import {
+  LockIcon,
+  PlusIcon,
+  ScanIcon,
+  SearchIcon,
+  SettingsIcon,
+  ShieldIcon,
+} from '../shared/Icons';
+import { ModalDialog } from '../shared/ModalDialog';
+import { applyTheme } from '../shared/theme';
+import { useAutoLockActivity } from '../shared/useAutoLockActivity';
+import {
+  loadVaultState,
+  lockVault,
+  mutateAccounts,
+  removePendingScans,
+  touchVaultActivity,
+  unlockVault,
+} from '../shared/vault-store';
+import { AccountRow } from './components/AccountRow';
+import { AddAccountModal } from './components/AddAccountModal';
+import { EditAccountModal } from './components/EditAccountModal';
+import { ShowQrModal } from './components/ShowQrModal';
+import { UnlockView } from './components/UnlockView';
+
+export function App() {
+  const [loading, setLoading] = useState(true);
+  const [encrypted, setEncrypted] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [pendingScans, setPendingScans] = useState<PendingScan[]>([]);
+
+  const [activeTabId, setActiveTabId] = useState<number | null>(null);
+  const [activeWindowId, setActiveWindowId] = useState<number | null>(null);
+  const [activeHostname, setActiveHostname] = useState<string | null>(null);
+
+  const [search, setSearch] = useState('');
+  const [selectedFolder, setSelectedFolder] = useState<string>('ALL');
+  const [codes, setCodes] = useState<Record<string, GeneratedCodeInfo>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [qrAccount, setQrAccount] = useState<Account | null>(null);
+  const [editAccount, setEditAccount] = useState<Account | null>(null);
+  const [deleteAccount, setDeleteAccount] = useState<Account | null>(null);
+
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flashStatus = useCallback((msg: string) => {
+    setStatusMsg(msg);
+    if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = setTimeout(() => setStatusMsg(null), 2600);
+  }, []);
+
+  const refreshState = useCallback(async () => {
+    const [state, tab] = await Promise.all([loadVaultState(), getActiveTab()]);
+    setEncrypted(state.encrypted);
+    setLocked(state.locked);
+    setAccounts(state.accounts);
+    setSettings(state.settings);
+    setPendingScans(state.pendingScans);
+    if (state.pendingScans.length === 0) {
+      try {
+        await sendRuntimeMessage({ type: 'CLEAR_PENDING_BADGE' });
+      } catch {
+        // Ignore if background is not listening
+      }
+    }
+    applyTheme(state.settings.theme);
+
+    if (tab?.id !== undefined) setActiveTabId(tab.id);
+    if (tab?.windowId !== undefined) setActiveWindowId(tab.windowId);
+    setActiveHostname(extractHostname(tab?.url));
+    setLoading(false);
+  }, []);
+
+  useAutoLockActivity(encrypted && !locked);
+
+  useEffect(() => {
+    void refreshState();
+    const onStorageChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName === 'local' || areaName === 'session') {
+        if (
+          'authenticator_vault_v1' in changes ||
+          'authenticator_settings_v1' in changes ||
+          'authenticator_session_aes_jwk' in changes ||
+          'authenticator_pending_scans' in changes
+        ) {
+          void refreshState();
+        }
+      }
+    };
+    ext.storage.onChanged.addListener(onStorageChanged);
+    return () => ext.storage.onChanged.removeListener(onStorageChanged);
+  }, [refreshState]);
+
+  // Live code & countdown ticker
+  useEffect(() => {
+    if (locked || accounts.length === 0) {
+      setCodes({});
+      return;
+    }
+
+    let cancelled = false;
+    const updateCodes = async () => {
+      const now = Date.now();
+      const entries = await Promise.all(
+        accounts.map(async (acc) => {
+          try {
+            const info = await generateAccountCode(acc, now, settings.showNextCode);
+            return [acc.id, info] as const;
+          } catch {
+            return [
+              acc.id,
+              {
+                code: 'ERROR',
+                remainingSeconds: 0,
+                period: acc.period || 30,
+                progress: 0,
+              },
+            ] as const;
+          }
+        }),
+      );
+      if (!cancelled) {
+        setCodes(Object.fromEntries(entries));
+      }
+    };
+
+    void updateCodes();
+    const timer = setInterval(() => {
+      void updateCodes();
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [accounts, locked, settings.showNextCode]);
+
+  // Keyboard shortcut: "/" focuses search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === '/' &&
+        !addOpen &&
+        !qrAccount &&
+        !editAccount &&
+        !deleteAccount &&
+        document.activeElement?.tagName !== 'INPUT' &&
+        document.activeElement?.tagName !== 'TEXTAREA'
+      ) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [addOpen, qrAccount, editAccount, deleteAccount]);
+
+  const folders = useMemo(() => {
+    const set = new Set<string>();
+    for (const acc of accounts) {
+      if (acc.folder.trim()) set.add(acc.folder.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [accounts]);
+
+  const sortedAccounts = useMemo(() => {
+    return [...accounts].sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return a.order - b.order;
+    });
+  }, [accounts]);
+
+  const matchedAccounts = useMemo(() => {
+    if (search.trim() || selectedFolder !== 'ALL') return [];
+    return getMatchingAccounts(sortedAccounts, activeHostname);
+  }, [sortedAccounts, activeHostname, search, selectedFolder]);
+
+  const matchedIds = useMemo(
+    () => new Set(matchedAccounts.map((a) => a.id)),
+    [matchedAccounts],
+  );
+
+  const filteredAccounts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return sortedAccounts.filter((acc) => {
+      if (selectedFolder === 'PINNED' && !acc.pinned) return false;
+      if (selectedFolder !== 'ALL' && selectedFolder !== 'PINNED' && acc.folder !== selectedFolder) {
+        return false;
+      }
+      if (!q) return !matchedIds.has(acc.id);
+      return (
+        acc.issuer.toLowerCase().includes(q) ||
+        acc.label.toLowerCase().includes(q) ||
+        acc.folder.toLowerCase().includes(q) ||
+        acc.domains.some((d) => d.toLowerCase().includes(q))
+      );
+    });
+  }, [sortedAccounts, search, selectedFolder, matchedIds]);
+
+  async function updateAccounts(
+    updater: (latest: Account[]) => Account[],
+  ): Promise<Account[]> {
+    const next = await mutateAccounts(updater);
+    setAccounts(next);
+    return next;
+  }
+
+  async function handleUnlock(passphrase: string): Promise<void> {
+    const unlocked = await unlockVault(passphrase);
+    setAccounts(unlocked);
+    setLocked(false);
+    await sendRuntimeMessage({ type: 'RESET_AUTOLOCK' });
+  }
+
+  async function handleLock(): Promise<void> {
+    await lockVault();
+    await sendRuntimeMessage({ type: 'LOCK_VAULT' });
+    setLocked(true);
+    setAccounts([]);
+  }
+
+  async function handleImportPendingScans(): Promise<void> {
+    const batch = pendingScans;
+    const incoming: Account[] = [];
+    for (const scan of batch) {
+      try {
+        const parsed = parseScannedQrPayload(scan.uri);
+        for (const p of parsed) {
+          incoming.push(createAccountFromParsed(p, { hostname: scan.hostname }));
+        }
+      } catch {
+        // skip invalid pending item
+      }
+    }
+    let addedCount = 0;
+    await updateAccounts((latest) => {
+      const { merged, added } = mergeImportedAccounts(latest, incoming);
+      addedCount = added.length;
+      return merged;
+    });
+    const remaining = await removePendingScans(batch.map((scan) => scan.id));
+    setPendingScans(remaining);
+    await sendRuntimeMessage({ type: 'CLEAR_PENDING_BADGE' });
+    flashStatus(addedCount > 0 ? `Saved ${addedCount} scanned account(s)` : 'Already in vault');
+  }
+
+  async function handleDismissPending(): Promise<void> {
+    const remaining = await removePendingScans(pendingScans.map((scan) => scan.id));
+    setPendingScans(remaining);
+    await sendRuntimeMessage({ type: 'CLEAR_PENDING_BADGE' });
+  }
+
+  async function handleAddAccounts(incoming: Account[]): Promise<void> {
+    let addedAccounts: Account[] = [];
+    let skippedDuplicates = 0;
+    await updateAccounts((latest) => {
+      const result = mergeImportedAccounts(latest, incoming);
+      addedAccounts = result.added;
+      skippedDuplicates = result.skippedDuplicates;
+      return result.merged;
+    });
+    if (addedAccounts.length > 0) {
+      flashStatus(
+        addedAccounts.length === 1
+          ? `Added ${addedAccounts[0].issuer}`
+          : `Added ${addedAccounts.length} accounts`,
+      );
+    } else if (skippedDuplicates > 0) {
+      flashStatus('Account already exists in vault');
+    }
+  }
+
+  async function handleStartScreenCapture(): Promise<void> {
+    if (activeTabId === null || activeWindowId === null || !activeHostname) {
+      flashStatus('Open a regular webpage (http/https) to capture QR codes');
+      return;
+    }
+
+    try {
+      // Capture visible tab immediately while activeTab permission is freshly granted
+      const screenshotDataUrl = await ext.tabs.captureVisibleTab(activeWindowId, {
+        format: 'jpeg',
+        quality: 95,
+      });
+      const res = await sendRuntimeMessage<BgResponse>({
+        type: 'START_SCREEN_CAPTURE',
+        tabId: activeTabId,
+        windowId: activeWindowId,
+        screenshotDataUrl,
+        hostname: activeHostname,
+      });
+      if (!res?.ok) {
+        flashStatus(res?.error || 'Could not start capture on this page');
+        return;
+      }
+      window.close();
+    } catch {
+      flashStatus('Cannot capture restricted browser pages — use Image Upload instead');
+    }
+  }
+
+  async function handleCopy(account: Account, code: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(code);
+      if (encrypted && !locked) {
+        await touchVaultActivity({ force: true });
+      }
+      setCopiedId(account.id);
+      setTimeout(() => {
+        setCopiedId((curr) => (curr === account.id ? null : curr));
+      }, 1500);
+    } catch {
+      flashStatus('Clipboard copy failed');
+    }
+  }
+
+  async function handleAutofill(account: Account, code: string): Promise<void> {
+    if (activeTabId === null) return;
+    if (encrypted && !locked) {
+      await touchVaultActivity({ force: true });
+    }
+    try {
+      await ext.scripting.executeScript({
+        target: { tabId: activeTabId },
+        files: ['content/autofill.js'],
+      });
+      const res = (await ext.tabs.sendMessage(activeTabId, {
+        type: 'AUTH_AUTOFILL_CODE',
+        code,
+      })) as { filled?: boolean } | undefined;
+
+      if (res?.filled) {
+        flashStatus(`Filled ${account.issuer} code`);
+        setTimeout(() => window.close(), 450);
+      } else {
+        await navigator.clipboard.writeText(code);
+        flashStatus('No OTP box found — code copied to clipboard');
+      }
+    } catch {
+      await navigator.clipboard.writeText(code);
+      flashStatus('Autofill unavailable on this page — code copied');
+    }
+  }
+
+  async function handleTogglePin(account: Account): Promise<void> {
+    await updateAccounts((latest) =>
+      latest.map((a) => (a.id === account.id ? { ...a, pinned: !a.pinned } : a)),
+    );
+  }
+
+  async function handleIncrementHotp(account: Account): Promise<void> {
+    await updateAccounts((latest) =>
+      latest.map((a) => (a.id === account.id ? { ...a, counter: a.counter + 1 } : a)),
+    );
+  }
+
+  async function handleSaveEdit(updated: Account): Promise<void> {
+    await updateAccounts((latest) =>
+      latest.map((a) => (a.id === updated.id ? updated : a)),
+    );
+    flashStatus(`Updated ${updated.issuer}`);
+  }
+
+  async function handleConfirmDelete(): Promise<void> {
+    if (!deleteAccount) return;
+    const target = deleteAccount;
+    await updateAccounts((latest) => latest.filter((a) => a.id !== target.id));
+    setDeleteAccount(null);
+    flashStatus(`Deleted ${target.issuer}`);
+  }
+
+  async function handleReorderDrop(targetId: string): Promise<void> {
+    if (!dragId || dragId === targetId) {
+      setDragId(null);
+      setDragOverId(null);
+      return;
+    }
+    setDragId(null);
+    setDragOverId(null);
+    await updateAccounts((latest) => {
+      const list = [...latest].sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return a.order - b.order;
+      });
+      const fromIdx = list.findIndex((a) => a.id === dragId);
+      const toIdx = list.findIndex((a) => a.id === targetId);
+      if (fromIdx === -1 || toIdx === -1) return latest;
+
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
+      return list.map((acc, idx) => ({ ...acc, order: idx }));
+    });
+  }
+
+  function openOptionsPage(): void {
+    void ext.runtime.openOptionsPage();
+  }
+
+  const canAutofill = activeTabId !== null && Boolean(activeHostname);
+  const canReorder = !search.trim() && selectedFolder === 'ALL';
+
+  return (
+    <div className="popup-shell">
+      <header className="popup-header">
+        <div className="brand">
+          <div className="brand-mark">
+            <ShieldIcon size={15} />
+          </div>
+          <h1 className="brand-title">Authenticator</h1>
+        </div>
+
+        <div className="header-actions">
+          {!locked && (
+            <>
+              <button
+                type="button"
+                className="scan-chip"
+                title="Capture a QR code from the current webpage (Alt+Shift+Q)"
+                onClick={() => void handleStartScreenCapture()}
+              >
+                <ScanIcon size={13} />
+                Scan
+              </button>
+              <button
+                type="button"
+                className="btn-icon"
+                title="Add account (QR upload, paste, or manual)"
+                aria-label="Add account"
+                onClick={() => setAddOpen(true)}
+              >
+                <PlusIcon size={16} />
+              </button>
+            </>
+          )}
+
+          {encrypted && !locked && (
+            <button
+              type="button"
+              className="btn-icon"
+              title="Lock vault now"
+              aria-label="Lock vault"
+              onClick={() => void handleLock()}
+            >
+              <LockIcon size={15} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn-icon"
+            title="Vault Manager, Backup & Settings"
+            aria-label="Open settings"
+            onClick={openOptionsPage}
+          >
+            <SettingsIcon size={15} />
+          </button>
+        </div>
+      </header>
+
+      {loading ? (
+        <div className="empty-state">
+          <p className="empty-desc">Loading vault…</p>
+        </div>
+      ) : locked ? (
+        <UnlockView pendingCount={pendingScans.length} onUnlock={handleUnlock} />
+      ) : (
+        <>
+          {accounts.length > 0 && (
+            <div className="search-bar-wrap">
+              <div className="search-box">
+                <span className="search-icon">
+                  <SearchIcon size={13} />
+                </span>
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  className="search-input"
+                  placeholder="Search accounts or domains… (/)"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+
+              {(folders.length > 0 || accounts.some((a) => a.pinned)) && (
+                <div className="folder-pills" role="tablist" aria-label="Filter accounts">
+                  <button
+                    type="button"
+                    className={`pill${selectedFolder === 'ALL' ? ' active' : ''}`}
+                    onClick={() => setSelectedFolder('ALL')}
+                  >
+                    All ({accounts.length})
+                  </button>
+                  {accounts.some((a) => a.pinned) && (
+                    <button
+                      type="button"
+                      className={`pill${selectedFolder === 'PINNED' ? ' active' : ''}`}
+                      onClick={() => setSelectedFolder('PINNED')}
+                    >
+                      Pinned
+                    </button>
+                  )}
+                  {folders.map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className={`pill${selectedFolder === f ? ' active' : ''}`}
+                      onClick={() => setSelectedFolder(f)}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {pendingScans.length > 0 && (
+            <div className="banner banner-warning">
+              <span className="banner-text">
+                {pendingScans.length} scanned QR {pendingScans.length === 1 ? 'code' : 'codes'} ready
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ padding: '4px 8px', fontSize: 11 }}
+                onClick={() => void handleImportPendingScans()}
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: '4px 8px', fontSize: 11 }}
+                onClick={() => void handleDismissPending()}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {!encrypted && accounts.length >= 2 && (
+            <div className="banner">
+              <span className="banner-text">Protect your 2FA secrets with a master passphrase</span>
+              <button type="button" className="footer-link" onClick={openOptionsPage}>
+                Enable
+              </button>
+            </div>
+          )}
+
+          <main className="account-scroll">
+            {accounts.length === 0 ? (
+              <div className="empty-state">
+                <div className="empty-icon">
+                  <ScanIcon size={24} />
+                </div>
+                <h2 className="empty-title">No 2FA Accounts Yet</h2>
+                <p className="empty-desc">
+                  Scan a QR code directly from any webpage, upload or paste a QR image, or enter a secret key manually.
+                </p>
+                <div className="empty-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void handleStartScreenCapture()}
+                  >
+                    <ScanIcon size={14} />
+                    Scan QR on Current Page
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setAddOpen(true)}
+                  >
+                    <PlusIcon size={14} />
+                    Upload QR / Manual Entry
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {matchedAccounts.length > 0 && (
+                  <section aria-label="Matched website accounts">
+                    <div className="section-label">
+                      <span>Current Site</span>
+                      <span className="site-badge">● {activeHostname}</span>
+                    </div>
+                    {matchedAccounts.map((acc) => (
+                      <AccountRow
+                        key={acc.id}
+                        account={acc}
+                        codeInfo={codes[acc.id]}
+                        matched
+                        copied={copiedId === acc.id}
+                        showNextCode={settings.showNextCode}
+                        canAutofill={canAutofill}
+                        onCopy={(a, c) => void handleCopy(a, c)}
+                        onAutofill={(a, c) => void handleAutofill(a, c)}
+                        onTogglePin={(a) => void handleTogglePin(a)}
+                        onIncrementHotp={(a) => void handleIncrementHotp(a)}
+                        onShowQr={setQrAccount}
+                        onEdit={setEditAccount}
+                        onDelete={setDeleteAccount}
+                      />
+                    ))}
+                  </section>
+                )}
+
+                {filteredAccounts.length > 0 && (
+                  <section aria-label="All accounts">
+                    {matchedAccounts.length > 0 && (
+                      <div className="section-label" style={{ marginTop: 6 }}>
+                        <span>Other Accounts</span>
+                        <span>{filteredAccounts.length}</span>
+                      </div>
+                    )}
+                    {filteredAccounts.map((acc) => (
+                      <AccountRow
+                        key={acc.id}
+                        account={acc}
+                        codeInfo={codes[acc.id]}
+                        copied={copiedId === acc.id}
+                        showNextCode={settings.showNextCode}
+                        canAutofill={canAutofill}
+                        draggable={canReorder}
+                        isDragging={dragId === acc.id}
+                        isDragOver={dragOverId === acc.id && dragId !== acc.id}
+                        onCopy={(a, c) => void handleCopy(a, c)}
+                        onAutofill={(a, c) => void handleAutofill(a, c)}
+                        onTogglePin={(a) => void handleTogglePin(a)}
+                        onIncrementHotp={(a) => void handleIncrementHotp(a)}
+                        onShowQr={setQrAccount}
+                        onEdit={setEditAccount}
+                        onDelete={setDeleteAccount}
+                        onDragStart={setDragId}
+                        onDragOver={setDragOverId}
+                        onDrop={(id) => void handleReorderDrop(id)}
+                        onDragEnd={() => {
+                          setDragId(null);
+                          setDragOverId(null);
+                        }}
+                      />
+                    ))}
+                  </section>
+                )}
+
+                {matchedAccounts.length === 0 && filteredAccounts.length === 0 && (
+                  <div className="empty-state" style={{ padding: '28px 16px' }}>
+                    <p className="empty-desc">No accounts match &ldquo;{search}&rdquo;.</p>
+                  </div>
+                )}
+              </>
+            )}
+          </main>
+        </>
+      )}
+
+      <footer className="popup-footer">
+        <span>{encrypted ? '🔒 AES-256 Encrypted' : 'Local Vault'}</span>
+        <button type="button" className="footer-link" onClick={openOptionsPage}>
+          Backup & Settings
+        </button>
+      </footer>
+
+      {statusMsg && (
+        <div className="status-toast" role="status" aria-live="polite">
+          {statusMsg}
+        </div>
+      )}
+
+      <AddAccountModal
+        open={addOpen}
+        activeHostname={activeHostname}
+        existingFolders={folders}
+        onClose={() => setAddOpen(false)}
+        onStartScreenCapture={() => void handleStartScreenCapture()}
+        onAddAccounts={handleAddAccounts}
+      />
+
+      <ShowQrModal account={qrAccount} onClose={() => setQrAccount(null)} />
+
+      <EditAccountModal
+        account={editAccount}
+        existingFolders={folders}
+        onClose={() => setEditAccount(null)}
+        onSave={handleSaveEdit}
+      />
+
+      <ModalDialog
+        open={Boolean(deleteAccount)}
+        title="Delete Account?"
+        onClose={() => setDeleteAccount(null)}
+        width={310}
+      >
+        {deleteAccount && (
+          <div>
+            <p style={{ marginTop: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              Remove <strong>{deleteAccount.issuer}</strong> ({deleteAccount.label})? Make sure you have a backup or disabled 2FA on that site first.
+            </p>
+            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1 }}
+                onClick={() => setDeleteAccount(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                style={{ flex: 1 }}
+                onClick={() => void handleConfirmDelete()}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
+    </div>
+  );
+}

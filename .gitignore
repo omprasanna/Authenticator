@@ -19,10 +19,13 @@
 
 # production
 /build
+/dist
+/release
 
 # misc
 .DS_Store
 *.pem
+handoff.md
 
 # debug
 npm-debug.log*
