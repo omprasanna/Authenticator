@@ -1,6 +1,36 @@
 # Authenticator
 
-Free, open-source, local-first 2FA Authenticator browser extension for **Chrome, Microsoft Edge, and Firefox** (Manifest V3).
+Free, open-source, local-first 2FA Authenticator browser extension for **Microsoft Edge, Firefox, and Google Chrome** (Manifest V3).
+
+[![Microsoft Edge Add-ons](https://img.shields.io/badge/Microsoft%20Edge-Install%20Extension-0078D7?style=for-the-badge&logo=microsoftedge&logoColor=white)](https://microsoftedge.microsoft.com/addons/detail/authenticator/pcnjlggmbampgokodigpajmmimpilalo)
+[![Firefox Add-ons](https://img.shields.io/badge/Firefox-Install%20Add--on-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/en-US/firefox/addon/local-2fa-authenticator/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-4f46e5?style=for-the-badge)](./LICENSE)
+
+## Install
+
+### Official Store Listings (Recommended)
+- **Microsoft Edge:** [Install from Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/authenticator/pcnjlggmbampgokodigpajmmimpilalo)
+- **Mozilla Firefox:** [Install from Firefox Add-ons (AMO)](https://addons.mozilla.org/en-US/firefox/addon/local-2fa-authenticator/)
+
+### Google Chrome / Brave / Vivaldi / Arc
+
+#### Option 1: Prebuilt ZIP from GitHub Releases (Fastest — No Node.js Required)
+1. Download the latest `authenticator-v*-chromium.zip` from [GitHub Releases](https://github.com/omprasanna/Authenticator/releases/latest) and extract it to a permanent folder.
+2. Open `chrome://extensions` (or `brave://extensions`).
+3. Toggle **Developer mode** on (top-right).
+4. Click **Load unpacked** and select the extracted folder.
+
+#### Option 2: Clone & Build from Source
+1. Clone the repository and build the Chromium package (requires **Node.js 20+**):
+   ```bash
+   git clone https://github.com/omprasanna/Authenticator.git
+   cd Authenticator
+   npm ci
+   npm run build:chromium
+   ```
+2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the `dist/chromium` folder.
+
+---
 
 ## Features
 
@@ -53,16 +83,9 @@ Build outputs:
 
 ---
 
-## Install Unpacked (Load Locally)
+## Load Temporary Add-on in Firefox (Development)
 
-### Chrome / Edge / Brave
-1. Run `npm install && npm run build`.
-2. Open `chrome://extensions` (or `edge://extensions`).
-3. Enable **Developer mode**.
-4. Click **Load unpacked** and select the `dist/chromium` folder.
-
-### Firefox
-1. Run `npm install && npm run build`.
+1. Run `npm ci && npm run build:firefox`.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on…** and select `dist/firefox/manifest.json`.
 
