@@ -10,7 +10,7 @@ Free, open-source, local-first 2FA Authenticator browser extension for **Microso
 
 ### Official Store Listings (Recommended)
 - **Microsoft Edge:** [Install from Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/authenticator/pcnjlggmbampgokodigpajmmimpilalo)
-- **Mozilla Firefox:** [Install from Firefox Add-ons (AMO)](https://addons.mozilla.org/en-US/firefox/addon/local-2fa-authenticator/)
+- **Mozilla Firefox:** [Install from Firefox Add-ons (AMO)](https://addons.mozilla.org/en-US/firefox/addon/local-2fa-authenticator/) (in review)
 
 ### Google Chrome / Brave / Vivaldi / Arc
 
