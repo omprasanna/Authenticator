@@ -2,15 +2,23 @@ import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { buildOtpAuthUri } from '../../core/otpauth';
 import type { Account } from '../../core/types';
+import { scheduleClipboardAutoClear } from '../../shared/clipboard';
 import { CheckIcon, CopyIcon } from '../../shared/Icons';
 import { ModalDialog } from '../../shared/ModalDialog';
 
 interface ShowQrModalProps {
   account: Account | null;
+  clipboardClearSeconds?: number;
   onClose: () => void;
+  onTouchActivity?: () => Promise<void>;
 }
 
-export function ShowQrModal({ account, onClose }: ShowQrModalProps) {
+export function ShowQrModal({
+  account,
+  clipboardClearSeconds = 0,
+  onClose,
+  onTouchActivity,
+}: ShowQrModalProps) {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedUri, setCopiedUri] = useState(false);
 
@@ -42,6 +50,8 @@ export function ShowQrModal({ account, onClose }: ShowQrModalProps) {
   async function copyUri(): Promise<void> {
     if (!uri) return;
     await navigator.clipboard.writeText(uri);
+    void scheduleClipboardAutoClear(clipboardClearSeconds);
+    await onTouchActivity?.();
     setCopiedUri(true);
     setTimeout(() => setCopiedUri(false), 1800);
   }

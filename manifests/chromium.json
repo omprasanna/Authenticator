@@ -1,5 +1,6 @@
 {
   "minimum_chrome_version": "116",
+  "permissions": ["offscreen"],
   "background": {
     "service_worker": "background/index.js",
     "type": "module"

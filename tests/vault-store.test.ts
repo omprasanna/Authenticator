@@ -227,11 +227,12 @@ describe('settings persistence', () => {
     vi.unstubAllGlobals();
   });
 
-  it('defaults privacyMode to false when storage is empty or legacy settings exist', async () => {
+  it('defaults privacyMode and clipboardClearSeconds when storage is empty or legacy settings exist', async () => {
     const { getSettings } = await import('../src/shared/vault-store');
 
     const emptyDefaults = await getSettings();
     expect(emptyDefaults.privacyMode).toBe(false);
+    expect(emptyDefaults.clipboardClearSeconds).toBe(0);
 
     local.store.set('authenticator_settings_v1', {
       theme: 'dark',
@@ -245,24 +246,30 @@ describe('settings persistence', () => {
       autoLockMinutes: 30,
       showNextCode: false,
       privacyMode: false,
+      clipboardClearSeconds: 0,
     });
   });
 
-  it('persists privacyMode while preserving other settings', async () => {
+  it('persists privacyMode and clipboardClearSeconds while preserving other settings', async () => {
     const { getSettings, saveSettings } = await import('../src/shared/vault-store');
 
     await saveSettings({ theme: 'light', autoLockMinutes: 5 });
-    const updated = await saveSettings({ privacyMode: true });
+    const updated = await saveSettings({ privacyMode: true, clipboardClearSeconds: -1 });
 
     expect(updated).toEqual({
       theme: 'light',
       autoLockMinutes: 5,
       showNextCode: true,
       privacyMode: true,
+      clipboardClearSeconds: -1,
     });
+
+    const updatedFixed = await saveSettings({ clipboardClearSeconds: 30 });
+    expect(updatedFixed.clipboardClearSeconds).toBe(30);
 
     const reloaded = await getSettings();
     expect(reloaded.privacyMode).toBe(true);
+    expect(reloaded.clipboardClearSeconds).toBe(30);
     expect(reloaded.theme).toBe('light');
     expect(reloaded.autoLockMinutes).toBe(5);
   });

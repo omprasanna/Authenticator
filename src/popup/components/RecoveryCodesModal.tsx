@@ -5,6 +5,7 @@ import {
   maskRecoveryCode,
 } from '../../core/recovery-codes';
 import type { Account } from '../../core/types';
+import { scheduleClipboardAutoClear } from '../../shared/clipboard';
 import {
   CheckIcon,
   CopyIcon,
@@ -18,6 +19,7 @@ interface RecoveryCodesModalProps {
   account: Account | null;
   encrypted: boolean;
   privacyMode: boolean;
+  clipboardClearSeconds: number;
   onClose: () => void;
   onUpdateAccount: (
     accountId: string,
@@ -30,6 +32,7 @@ export function RecoveryCodesModal({
   account,
   encrypted,
   privacyMode,
+  clipboardClearSeconds,
   onClose,
   onUpdateAccount,
   onTouchActivity,
@@ -65,6 +68,7 @@ export function RecoveryCodesModal({
   async function copyText(id: string, value: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(value);
+      void scheduleClipboardAutoClear(clipboardClearSeconds);
       await onTouchActivity?.();
       setListFeedback(null);
       setCopiedId(id);

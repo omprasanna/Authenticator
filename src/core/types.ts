@@ -44,6 +44,8 @@ export interface Settings {
   showNextCode: boolean;
   /** Mask OTP codes in the popup to prevent shoulder-surfing */
   privacyMode: boolean;
+  /** Auto-clear clipboard after N seconds (0 = disabled, -1 = when TOTP code expires) */
+  clipboardClearSeconds: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -51,6 +53,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoLockMinutes: 15,
   showNextCode: true,
   privacyMode: false,
+  clipboardClearSeconds: 0,
 };
 
 export interface TrashedAccount {
@@ -122,7 +125,9 @@ export type BgMessage =
   | { type: 'CANCEL_SCREEN_CAPTURE' }
   | { type: 'RESET_AUTOLOCK' }
   | { type: 'LOCK_VAULT' }
-  | { type: 'CLEAR_PENDING_BADGE' };
+  | { type: 'CLEAR_PENDING_BADGE' }
+  | { type: 'SCHEDULE_CLIPBOARD_CLEAR'; delaySeconds: number }
+  | { type: 'CANCEL_CLIPBOARD_CLEAR' };
 
 export interface BgResponse<T = unknown> {
   ok: boolean;

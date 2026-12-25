@@ -12,6 +12,7 @@ import {
   type TrashedAccount,
 } from '../core/types';
 import { ext, getActiveTab, sendRuntimeMessage } from '../shared/browser';
+import { scheduleClipboardAutoClear } from '../shared/clipboard';
 import {
   EyeIcon,
   EyeOffIcon,
@@ -359,6 +360,10 @@ export function App() {
   async function handleCopy(account: Account, code: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(code);
+      void scheduleClipboardAutoClear(
+        settings.clipboardClearSeconds,
+        account.type === 'hotp' ? undefined : codes[account.id]?.remainingSeconds,
+      );
       if (encrypted && !locked) {
         await touchVaultActivity({ force: true });
       }
@@ -391,10 +396,18 @@ export function App() {
         setTimeout(() => window.close(), 450);
       } else {
         await navigator.clipboard.writeText(code);
+        void scheduleClipboardAutoClear(
+          settings.clipboardClearSeconds,
+          account.type === 'hotp' ? undefined : codes[account.id]?.remainingSeconds,
+        );
         flashStatus('No OTP box found — code copied to clipboard');
       }
     } catch {
       await navigator.clipboard.writeText(code);
+      void scheduleClipboardAutoClear(
+        settings.clipboardClearSeconds,
+        account.type === 'hotp' ? undefined : codes[account.id]?.remainingSeconds,
+      );
       flashStatus('Autofill unavailable on this page — code copied');
     }
   }
@@ -834,7 +847,16 @@ export function App() {
         onAddAccounts={handleAddAccounts}
       />
 
-      <ShowQrModal account={qrAccount} onClose={() => setQrAccount(null)} />
+      <ShowQrModal
+        account={qrAccount}
+        clipboardClearSeconds={settings.clipboardClearSeconds}
+        onClose={() => setQrAccount(null)}
+        onTouchActivity={async () => {
+          if (encrypted && !locked) {
+            await touchVaultActivity({ force: true });
+          }
+        }}
+      />
 
       <EditAccountModal
         account={editAccount}
@@ -847,6 +869,7 @@ export function App() {
         account={recoveryAccount}
         encrypted={encrypted}
         privacyMode={settings.privacyMode}
+        clipboardClearSeconds={settings.clipboardClearSeconds}
         onClose={() => setRecoveryAccountId(null)}
         onUpdateAccount={handleSaveRecovery}
         onTouchActivity={async () => {

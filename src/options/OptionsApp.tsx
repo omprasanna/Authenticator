@@ -649,6 +649,36 @@ export function OptionsApp() {
                   )}
                 </div>
 
+                <div className="card">
+                  <h2>Clipboard Auto-Clear</h2>
+                  <p className="card-desc">
+                    Automatically clear copied 2FA and recovery codes from your clipboard, even after the popup closes. Requires no clipboard-read permission.
+                  </p>
+                  <div className="field" style={{ maxWidth: 320, marginBottom: 0 }}>
+                    <label htmlFor="clipboard-clear-select">Clear clipboard</label>
+                    <select
+                      id="clipboard-clear-select"
+                      className="select"
+                      value={settings.clipboardClearSeconds}
+                      onChange={(e) => {
+                        const nextVal = Number(e.target.value);
+                        void handleUpdateSettings({ clipboardClearSeconds: nextVal });
+                        if (nextVal === 0) {
+                          void sendRuntimeMessage({ type: 'CANCEL_CLIPBOARD_CLEAR' }).catch(
+                            () => {},
+                          );
+                        }
+                      }}
+                    >
+                      <option value={0}>Disabled (keep in clipboard)</option>
+                      <option value={-1}>When TOTP code expires (30s for HOTP/recovery)</option>
+                      <option value={15}>After 15 seconds</option>
+                      <option value={30}>After 30 seconds</option>
+                      <option value={60}>After 60 seconds</option>
+                    </select>
+                  </div>
+                </div>
+
                 {encrypted && (
                   <>
                     <div className="card">

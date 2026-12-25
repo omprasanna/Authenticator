@@ -30,7 +30,13 @@ function copyDir(src, dest) {
 function writeManifest(target, outDir) {
   const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifests/base.json'), 'utf8'));
   const override = JSON.parse(fs.readFileSync(path.join(ROOT, `manifests/${target}.json`), 'utf8'));
-  const merged = { ...base, ...override };
+  const merged = {
+    ...base,
+    ...override,
+    permissions: Array.from(
+      new Set([...(base.permissions ?? []), ...(override.permissions ?? [])]),
+    ),
+  };
   if (typeof merged.description === 'string' && merged.description.length > 132) {
     throw new Error(
       `Manifest description exceeds 132-char store limit (${merged.description.length} chars)`,
@@ -69,6 +75,9 @@ async function buildTarget(target) {
         input: {
           popup: path.join(ROOT, 'src/popup/index.html'),
           options: path.join(ROOT, 'src/options/index.html'),
+          ...(target === 'chromium'
+            ? { offscreen: path.join(ROOT, 'src/offscreen/clipboard.html') }
+            : {}),
         },
         output: {
           entryFileNames: 'assets/[name]-[hash].js',

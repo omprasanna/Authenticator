@@ -9,6 +9,7 @@ import {
   storageSessionRemove,
   storageSessionSet,
 } from '../shared/browser';
+import { clearDomClipboard } from '../shared/clipboard';
 import {
   AUTOLOCK_ALARM_NAME,
   addPendingScan,
@@ -21,6 +22,124 @@ import {
 
 const CONTEXT_MENU_SCAN_IMAGE = 'authenticator-scan-qr-image';
 const CAPTURE_CACHE_KEY = 'authenticator_capture_cache';
+const CLIPBOARD_CLEAR_ALARM_NAME = 'authenticator_clipboard_clear';
+const CLIPBOARD_CLEAR_AT_KEY = 'authenticator_clipboard_clear_at';
+const OFFSCREEN_CLIPBOARD_PATH = 'offscreen/clipboard.html';
+
+let clipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
+let clipboardOpQueue: Promise<unknown> = Promise.resolve();
+
+function withClipboardQueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = clipboardOpQueue.then(task, task);
+  clipboardOpQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+interface OffscreenApiLike {
+  createDocument(options: {
+    url: string;
+    reasons: string[];
+    justification: string;
+  }): Promise<void>;
+  closeDocument(): Promise<void>;
+}
+
+interface RuntimeGetContextsLike {
+  getContexts?: (filter: { contextTypes: string[] }) => Promise<Array<{ documentUrl?: string }>>;
+}
+
+async function clearClipboardFromBackground(): Promise<void> {
+  // Firefox MV3 event pages have a DOM and can clear the clipboard directly.
+  if (typeof document !== 'undefined') {
+    await clearDomClipboard();
+    return;
+  }
+
+  // Chromium MV3 service workers must use a short-lived offscreen document.
+  const offscreen = (ext as unknown as { offscreen?: OffscreenApiLike }).offscreen;
+  if (!offscreen) return;
+
+  let created = false;
+  try {
+    const runtimeWithContexts = ext.runtime as unknown as RuntimeGetContextsLike;
+    const existingContexts = await runtimeWithContexts.getContexts?.({
+      contextTypes: ['OFFSCREEN_DOCUMENT'],
+    });
+    const hasOffscreen = Boolean(existingContexts && existingContexts.length > 0);
+    if (!hasOffscreen) {
+      await offscreen.createDocument({
+        url: OFFSCREEN_CLIPBOARD_PATH,
+        reasons: ['CLIPBOARD'],
+        justification: 'Clear copied 2FA code from clipboard after configured timeout',
+      });
+      created = true;
+    }
+
+    await ext.runtime.sendMessage({ target: 'offscreen', type: 'CLEAR_CLIPBOARD' });
+  } catch (err) {
+    console.warn('Could not clear clipboard via offscreen document:', err);
+  } finally {
+    if (created) {
+      try {
+        await offscreen.closeDocument();
+      } catch {
+        // Ignore if already closed
+      }
+    }
+  }
+}
+
+async function cancelClipboardClearInternal(): Promise<void> {
+  if (clipboardClearTimer !== null) {
+    clearTimeout(clipboardClearTimer);
+    clipboardClearTimer = null;
+  }
+  await storageSessionRemove(CLIPBOARD_CLEAR_AT_KEY);
+  await ext.alarms.clear(CLIPBOARD_CLEAR_ALARM_NAME);
+}
+
+async function cancelClipboardClear(): Promise<void> {
+  await withClipboardQueue(cancelClipboardClearInternal);
+}
+
+async function executeClipboardClear(
+  options: { expectedClearAt?: number; force?: boolean } = {},
+): Promise<void> {
+  await withClipboardQueue(async () => {
+    const data = await storageSessionGet<Record<string, unknown>>([CLIPBOARD_CLEAR_AT_KEY]);
+    const stored = data[CLIPBOARD_CLEAR_AT_KEY];
+    if (typeof stored !== 'number') {
+      return;
+    }
+    if (options.expectedClearAt !== undefined && stored !== options.expectedClearAt) {
+      return;
+    }
+    if (!options.force && Date.now() + 250 < stored) {
+      return;
+    }
+    await cancelClipboardClearInternal();
+    await clearClipboardFromBackground();
+  });
+}
+
+async function scheduleClipboardClear(delaySeconds: number): Promise<void> {
+  await withClipboardQueue(async () => {
+    const delayMs = Math.max(1000, Math.round(delaySeconds * 1000));
+    const clearAt = Date.now() + delayMs;
+    if (clipboardClearTimer !== null) {
+      clearTimeout(clipboardClearTimer);
+      clipboardClearTimer = null;
+    }
+    await storageSessionSet({ [CLIPBOARD_CLEAR_AT_KEY]: clearAt });
+    await ext.alarms.create(CLIPBOARD_CLEAR_ALARM_NAME, { when: clearAt });
+    clipboardClearTimer = setTimeout(() => {
+      void executeClipboardClear({ expectedClearAt: clearAt });
+    }, delayMs);
+  });
+}
 
 interface CaptureCacheEntry {
   tabId: number;
@@ -329,11 +448,18 @@ ext.commands?.onCommand.addListener((command) => {
 ext.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === AUTOLOCK_ALARM_NAME) {
     void lockVault();
+    void executeClipboardClear({ force: true });
+  } else if (alarm.name === CLIPBOARD_CLEAR_ALARM_NAME) {
+    void executeClipboardClear();
   }
 });
 
 ext.runtime.onMessage.addListener(
-  (message: BgMessage, sender, sendResponse: (res: BgResponse) => void) => {
+  (message: BgMessage & { target?: string }, sender, sendResponse: (res: BgResponse) => void) => {
+    if (message?.target === 'offscreen') {
+      return false;
+    }
+
     void (async () => {
       try {
         switch (message.type) {
@@ -386,6 +512,19 @@ ext.runtime.onMessage.addListener(
 
           case 'LOCK_VAULT': {
             await lockVault();
+            await executeClipboardClear({ force: true });
+            sendResponse({ ok: true });
+            return;
+          }
+
+          case 'SCHEDULE_CLIPBOARD_CLEAR': {
+            await scheduleClipboardClear(message.delaySeconds);
+            sendResponse({ ok: true });
+            return;
+          }
+
+          case 'CANCEL_CLIPBOARD_CLEAR': {
+            await cancelClipboardClear();
             sendResponse({ ok: true });
             return;
           }
