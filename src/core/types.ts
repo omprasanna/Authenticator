@@ -53,9 +53,16 @@ export const DEFAULT_SETTINGS: Settings = {
   privacyMode: false,
 };
 
+export interface TrashedAccount {
+  account: Account;
+  deletedAt: number;
+}
+
 export interface VaultPayload {
   version: 1;
   accounts: Account[];
+  /** Soft-deleted accounts retained for 30 days before automatic purge */
+  trash?: TrashedAccount[];
 }
 
 export interface EncryptedVaultEnvelope {

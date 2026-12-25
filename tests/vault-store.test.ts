@@ -267,3 +267,119 @@ describe('settings persistence', () => {
     expect(reloaded.autoLockMinutes).toBe(5);
   });
 });
+
+describe('trash bin & soft delete', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    local.store.clear();
+    session.store.clear();
+
+    vi.stubGlobal('chrome', {
+      storage: {
+        local,
+        session,
+      },
+      alarms: {
+        create: vi.fn(async () => {}),
+        clear: vi.fn(async () => true),
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('moves accounts to trash, preserves trash across mutateAccounts, restores, deletes forever, and empties trash', async () => {
+    const {
+      deleteTrashedAccountPermanently,
+      emptyTrash,
+      loadVaultState,
+      moveAccountToTrash,
+      mutateAccounts,
+      restoreTrashedAccount,
+    } = await import('../src/shared/vault-store');
+
+    await mutateAccounts(() => [makeAccount('a'), makeAccount('b'), makeAccount('c')]);
+
+    const now = Date.now();
+    const delA = await moveAccountToTrash('a', now);
+    expect(delA.removed?.id).toBe('a');
+    expect(delA.accounts.map((x) => x.id)).toEqual(['b', 'c']);
+    expect(delA.trash.map((t) => t.account.id)).toEqual(['a']);
+
+    // Mutating active accounts must preserve trashed entries
+    await mutateAccounts((latest) => [...latest, makeAccount('d')]);
+    const afterMutate = await loadVaultState();
+    expect(afterMutate.trash.map((t) => t.account.id)).toEqual(['a']);
+
+    const restored = await restoreTrashedAccount('a', now + 5_000);
+    expect(restored.restored?.id).toBe('a');
+    expect(restored.trash).toEqual([]);
+    expect(restored.accounts.map((x) => x.id).sort()).toEqual(['a', 'b', 'c', 'd']);
+
+    await moveAccountToTrash('b');
+    await moveAccountToTrash('c');
+    const afterPerm = await deleteTrashedAccountPermanently('b');
+    expect(afterPerm.map((t) => t.account.id)).toEqual(['c']);
+
+    await emptyTrash();
+    const afterEmpty = await loadVaultState();
+    expect(afterEmpty.trash).toEqual([]);
+  });
+
+  it('automatically prunes trash entries older than 30 days on loadVaultState', async () => {
+    const { loadVaultState } = await import('../src/shared/vault-store');
+    const { TRASH_RETENTION_MS } = await import('../src/core/trash');
+
+    const now = Date.now();
+    local.store.set('authenticator_vault_v1', {
+      version: 1,
+      encrypted: false,
+      payload: {
+        version: 1,
+        accounts: [makeAccount('live')],
+        trash: [
+          { account: makeAccount('fresh'), deletedAt: now - 10_000 },
+          { account: makeAccount('expired'), deletedAt: now - TRASH_RETENTION_MS - 1_000 },
+        ],
+      },
+    });
+
+    const state = await loadVaultState();
+    expect(state.trash.map((t) => t.account.id)).toEqual(['fresh']);
+
+    const rawStored = local.store.get('authenticator_vault_v1') as {
+      payload: { trash?: Array<{ account: Account }> };
+    };
+    expect(rawStored.payload.trash?.map((t) => t.account.id)).toEqual(['fresh']);
+  });
+
+  it('encrypts trash inside the vault payload and hides it while locked', async () => {
+    const {
+      enableVaultEncryption,
+      loadVaultState,
+      lockVault,
+      moveAccountToTrash,
+      mutateAccounts,
+      unlockVault,
+    } = await import('../src/shared/vault-store');
+
+    await mutateAccounts(() => [makeAccount('keep'), makeAccount('trashed')]);
+    await moveAccountToTrash('trashed');
+
+    await enableVaultEncryption('strong-passphrase');
+    await lockVault();
+
+    const lockedState = await loadVaultState();
+    expect(lockedState.locked).toBe(true);
+    expect(lockedState.accounts).toEqual([]);
+    expect(lockedState.trash).toEqual([]);
+
+    await unlockVault('strong-passphrase');
+    const unlockedState = await loadVaultState();
+    expect(unlockedState.locked).toBe(false);
+    expect(unlockedState.accounts.map((a) => a.id)).toEqual(['keep']);
+    expect(unlockedState.trash.map((t) => t.account.id)).toEqual(['trashed']);
+  });
+});

@@ -7,6 +7,12 @@ import {
   importSessionKey,
 } from '../core/crypto';
 import {
+  permanentlyDeleteFromTrash,
+  pruneExpiredTrash,
+  restoreAccountFromTrash,
+  softDeleteAccountFromVault,
+} from '../core/trash';
+import {
   DEFAULT_SETTINGS,
   type Account,
   type EncryptedVaultEnvelope,
@@ -14,6 +20,7 @@ import {
   type PlainVaultEnvelope,
   type Settings,
   type StoredVault,
+  type TrashedAccount,
   type VaultPayload,
 } from '../core/types';
 import {
@@ -82,8 +89,23 @@ export interface VaultState {
   encrypted: boolean;
   locked: boolean;
   accounts: Account[];
+  trash: TrashedAccount[];
   settings: Settings;
   pendingScans: PendingScan[];
+}
+
+function buildPayload(
+  accounts: Account[],
+  trash: TrashedAccount[] | undefined,
+  now = Date.now(),
+): { payload: VaultPayload; activeTrash: TrashedAccount[]; expiredCount: number } {
+  const { active, expiredCount } = pruneExpiredTrash(trash, now);
+  const payload: VaultPayload = {
+    version: 1,
+    accounts,
+    ...(active.length > 0 ? { trash: active } : {}),
+  };
+  return { payload, activeTrash: active, expiredCount };
 }
 
 export async function getSettings(): Promise<Settings> {
@@ -255,10 +277,25 @@ export async function loadVaultState(): Promise<VaultState> {
   ]);
 
   if (!vault.encrypted) {
+    let accounts = vault.payload.accounts;
+    let { active, expiredCount } = pruneExpiredTrash(vault.payload.trash);
+    if (expiredCount > 0) {
+      const prunedResult = await withVaultWriteLock(async () => {
+        const latest = await readPayloadForWrite();
+        const pruned = pruneExpiredTrash(latest.trash);
+        if (pruned.expiredCount > 0) {
+          await writePayload(latest.vault, latest.accounts, pruned.active);
+        }
+        return { accounts: latest.accounts, trash: pruned.active };
+      });
+      accounts = prunedResult.accounts;
+      active = prunedResult.trash;
+    }
     return {
       encrypted: false,
       locked: false,
-      accounts: vault.payload.accounts,
+      accounts,
+      trash: active,
       settings,
       pendingScans,
     };
@@ -270,6 +307,7 @@ export async function loadVaultState(): Promise<VaultState> {
       encrypted: true,
       locked: true,
       accounts: [],
+      trash: [],
       settings,
       pendingScans,
     };
@@ -277,11 +315,26 @@ export async function loadVaultState(): Promise<VaultState> {
 
   try {
     const payload = await decryptVaultWithKey(vault, key);
+    let accounts = payload.accounts;
+    let { active, expiredCount } = pruneExpiredTrash(payload.trash);
+    if (expiredCount > 0) {
+      const prunedResult = await withVaultWriteLock(async () => {
+        const latest = await readPayloadForWrite();
+        const pruned = pruneExpiredTrash(latest.trash);
+        if (pruned.expiredCount > 0) {
+          await writePayload(latest.vault, latest.accounts, pruned.active);
+        }
+        return { accounts: latest.accounts, trash: pruned.active };
+      });
+      accounts = prunedResult.accounts;
+      active = prunedResult.trash;
+    }
     await scheduleAutoLock(settings.autoLockMinutes);
     return {
       encrypted: true,
       locked: false,
-      accounts: payload.accounts,
+      accounts,
+      trash: active,
       settings,
       pendingScans,
     };
@@ -291,6 +344,7 @@ export async function loadVaultState(): Promise<VaultState> {
       encrypted: true,
       locked: true,
       accounts: [],
+      trash: [],
       settings,
       pendingScans,
     };
@@ -315,10 +369,18 @@ export async function unlockVault(passphrase: string): Promise<Account[]> {
   });
 }
 
-async function readAccountsForWrite(): Promise<{ vault: StoredVault; accounts: Account[] }> {
+async function readPayloadForWrite(): Promise<{
+  vault: StoredVault;
+  accounts: Account[];
+  trash: TrashedAccount[];
+}> {
   const vault = await getStoredVault();
   if (!vault.encrypted) {
-    return { vault, accounts: vault.payload.accounts };
+    return {
+      vault,
+      accounts: vault.payload.accounts,
+      trash: vault.payload.trash ?? [],
+    };
   }
 
   const key = await getSessionCryptoKey();
@@ -327,11 +389,20 @@ async function readAccountsForWrite(): Promise<{ vault: StoredVault; accounts: A
   }
 
   const payload = await decryptVaultWithKey(vault, key);
-  return { vault, accounts: payload.accounts };
+  return {
+    vault,
+    accounts: payload.accounts,
+    trash: payload.trash ?? [],
+  };
 }
 
-async function writeAccounts(vault: StoredVault, accounts: Account[]): Promise<void> {
-  const payload: VaultPayload = { version: 1, accounts };
+async function writePayload(
+  vault: StoredVault,
+  accounts: Account[],
+  trash: TrashedAccount[],
+  now = Date.now(),
+): Promise<TrashedAccount[]> {
+  const { payload, activeTrash } = buildPayload(accounts, trash, now);
 
   if (!vault.encrypted) {
     const plain: PlainVaultEnvelope = {
@@ -340,7 +411,7 @@ async function writeAccounts(vault: StoredVault, accounts: Account[]): Promise<v
       payload,
     };
     await storageLocalSet({ [VAULT_KEY]: plain });
-    return;
+    return activeTrash;
   }
 
   const key = await getSessionCryptoKey();
@@ -356,6 +427,7 @@ async function writeAccounts(vault: StoredVault, accounts: Account[]): Promise<v
   );
   await storageLocalSet({ [VAULT_KEY]: encrypted });
   await scheduleAutoLock();
+  return activeTrash;
 }
 
 /**
@@ -367,10 +439,63 @@ export async function mutateAccounts(
   updater: (accounts: Account[]) => Account[] | Promise<Account[]>,
 ): Promise<Account[]> {
   return withVaultWriteLock(async () => {
-    const { vault, accounts } = await readAccountsForWrite();
+    const { vault, accounts, trash } = await readPayloadForWrite();
     const next = await updater(accounts);
-    await writeAccounts(vault, next);
+    await writePayload(vault, next, trash);
     return next;
+  });
+}
+
+/**
+ * Soft-deletes an account by moving it into the 30-day Trash bin inside the vault.
+ */
+export async function moveAccountToTrash(
+  accountId: string,
+  now = Date.now(),
+): Promise<{ accounts: Account[]; trash: TrashedAccount[]; removed: Account | null }> {
+  return withVaultWriteLock(async () => {
+    const { vault, accounts, trash } = await readPayloadForWrite();
+    const result = softDeleteAccountFromVault(accounts, trash, accountId, now);
+    const activeTrash = await writePayload(vault, result.accounts, result.trash, now);
+    return { accounts: result.accounts, trash: activeTrash, removed: result.removed };
+  });
+}
+
+/**
+ * Restores a trashed account back to the active vault account list.
+ */
+export async function restoreTrashedAccount(
+  accountId: string,
+  now = Date.now(),
+): Promise<{ accounts: Account[]; trash: TrashedAccount[]; restored: Account | null }> {
+  return withVaultWriteLock(async () => {
+    const { vault, accounts, trash } = await readPayloadForWrite();
+    const result = restoreAccountFromTrash(accounts, trash, accountId, now);
+    const activeTrash = await writePayload(vault, result.accounts, result.trash, now);
+    return { accounts: result.accounts, trash: activeTrash, restored: result.restored };
+  });
+}
+
+/**
+ * Permanently deletes a single account from Trash.
+ */
+export async function deleteTrashedAccountPermanently(
+  accountId: string,
+): Promise<TrashedAccount[]> {
+  return withVaultWriteLock(async () => {
+    const { vault, accounts, trash } = await readPayloadForWrite();
+    const nextTrash = permanentlyDeleteFromTrash(trash, accountId);
+    return writePayload(vault, accounts, nextTrash);
+  });
+}
+
+/**
+ * Permanently removes all accounts from Trash.
+ */
+export async function emptyTrash(): Promise<void> {
+  await withVaultWriteLock(async () => {
+    const { vault, accounts } = await readPayloadForWrite();
+    await writePayload(vault, accounts, []);
   });
 }
 
@@ -379,12 +504,8 @@ export async function mutateAccounts(
  */
 export async function enableVaultEncryption(passphrase: string): Promise<void> {
   await withVaultWriteLock(async () => {
-    const state = await loadVaultState();
-    if (state.locked) {
-      throw new Error('Unlock the vault first');
-    }
-
-    const payload: VaultPayload = { version: 1, accounts: state.accounts };
+    const { accounts, trash } = await readPayloadForWrite();
+    const { payload } = buildPayload(accounts, trash);
     const { envelope, key } = await encryptVaultWithPassphrase(payload, passphrase);
     const jwk = await exportSessionKey(key);
     await storageLocalSet({ [VAULT_KEY]: envelope });
@@ -406,7 +527,8 @@ export async function changeVaultPassphrase(
       throw new Error('Vault encryption is not enabled');
     }
 
-    const { payload } = await decryptVaultWithPassphrase(vault, currentPassphrase);
+    const { payload: rawPayload } = await decryptVaultWithPassphrase(vault, currentPassphrase);
+    const { payload } = buildPayload(rawPayload.accounts, rawPayload.trash);
     const { envelope, key } = await encryptVaultWithPassphrase(payload, newPassphrase);
     const jwk = await exportSessionKey(key);
     await storageLocalSet({ [VAULT_KEY]: envelope });
@@ -423,7 +545,8 @@ export async function disableVaultEncryption(currentPassphrase: string): Promise
     const vault = await getStoredVault();
     if (!vault.encrypted) return;
 
-    const { payload } = await decryptVaultWithPassphrase(vault, currentPassphrase);
+    const { payload: rawPayload } = await decryptVaultWithPassphrase(vault, currentPassphrase);
+    const { payload } = buildPayload(rawPayload.accounts, rawPayload.trash);
     const plain: PlainVaultEnvelope = {
       version: 1,
       encrypted: false,

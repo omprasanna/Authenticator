@@ -9,6 +9,7 @@ import {
   type BgResponse,
   type PendingScan,
   type Settings,
+  type TrashedAccount,
 } from '../core/types';
 import { ext, getActiveTab, sendRuntimeMessage } from '../shared/browser';
 import {
@@ -27,8 +28,10 @@ import { useAutoLockActivity } from '../shared/useAutoLockActivity';
 import {
   loadVaultState,
   lockVault,
+  moveAccountToTrash,
   mutateAccounts,
   removePendingScans,
+  restoreTrashedAccount,
   saveSettings,
   touchVaultActivity,
   unlockVault,
@@ -45,6 +48,7 @@ export function App() {
   const [encrypted, setEncrypted] = useState(false);
   const [locked, setLocked] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [trash, setTrash] = useState<TrashedAccount[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [pendingScans, setPendingScans] = useState<PendingScan[]>([]);
 
@@ -57,6 +61,7 @@ export function App() {
   const [codes, setCodes] = useState<Record<string, GeneratedCodeInfo>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [undoAccountId, setUndoAccountId] = useState<string | null>(null);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
 
   const [addOpen, setAddOpen] = useState(false);
@@ -71,10 +76,15 @@ export function App() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const flashStatus = useCallback((msg: string) => {
+  const flashStatus = useCallback((msg: string, options?: { undoAccountId?: string }) => {
     setStatusMsg(msg);
+    setUndoAccountId(options?.undoAccountId ?? null);
     if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
-    statusTimerRef.current = setTimeout(() => setStatusMsg(null), 2600);
+    const duration = options?.undoAccountId ? 5000 : 2600;
+    statusTimerRef.current = setTimeout(() => {
+      setStatusMsg(null);
+      setUndoAccountId(null);
+    }, duration);
   }, []);
 
   const refreshState = useCallback(async () => {
@@ -82,6 +92,7 @@ export function App() {
     setEncrypted(state.encrypted);
     setLocked(state.locked);
     setAccounts(state.accounts);
+    setTrash(state.trash);
     setSettings(state.settings);
     setPendingScans(state.pendingScans);
     if (state.pendingScans.length === 0) {
@@ -105,6 +116,13 @@ export function App() {
     setRevealedIds(new Set());
     if (locked) {
       setRecoveryAccountId(null);
+      setDeleteAccount(null);
+      setStatusMsg(null);
+      setUndoAccountId(null);
+      if (statusTimerRef.current) {
+        clearTimeout(statusTimerRef.current);
+        statusTimerRef.current = null;
+      }
     }
   }, [settings.privacyMode, locked]);
 
@@ -245,10 +263,9 @@ export function App() {
   }
 
   async function handleUnlock(passphrase: string): Promise<void> {
-    const unlocked = await unlockVault(passphrase);
-    setAccounts(unlocked);
-    setLocked(false);
+    await unlockVault(passphrase);
     await sendRuntimeMessage({ type: 'RESET_AUTOLOCK' });
+    await refreshState();
   }
 
   async function handleLock(): Promise<void> {
@@ -256,6 +273,7 @@ export function App() {
     await sendRuntimeMessage({ type: 'LOCK_VAULT' });
     setLocked(true);
     setAccounts([]);
+    setTrash([]);
   }
 
   async function handleImportPendingScans(): Promise<void> {
@@ -435,9 +453,23 @@ export function App() {
   async function handleConfirmDelete(): Promise<void> {
     if (!deleteAccount) return;
     const target = deleteAccount;
-    await updateAccounts((latest) => latest.filter((a) => a.id !== target.id));
+    const res = await moveAccountToTrash(target.id);
+    setAccounts(res.accounts);
+    setTrash(res.trash);
     setDeleteAccount(null);
-    flashStatus(`Deleted ${target.issuer}`);
+    if (res.removed) {
+      flashStatus(`Moved ${res.removed.issuer} to Trash`, { undoAccountId: res.removed.id });
+    }
+  }
+
+  async function handleUndoDelete(): Promise<void> {
+    if (!undoAccountId) return;
+    const targetId = undoAccountId;
+    setUndoAccountId(null);
+    const res = await restoreTrashedAccount(targetId);
+    setAccounts(res.accounts);
+    setTrash(res.trash);
+    flashStatus(res.restored ? `Restored ${res.restored.issuer}` : 'Account is no longer in Trash');
   }
 
   async function handleReorderDrop(targetId: string): Promise<void> {
@@ -465,6 +497,14 @@ export function App() {
 
   function openOptionsPage(): void {
     void ext.runtime.openOptionsPage();
+  }
+
+  async function openTrashPage(): Promise<void> {
+    try {
+      await ext.tabs.create({ url: ext.runtime.getURL('options/index.html#trash') });
+    } catch {
+      openOptionsPage();
+    }
   }
 
   const recoveryAccount = useMemo(
@@ -758,14 +798,30 @@ export function App() {
 
       <footer className="popup-footer">
         <span>{encrypted ? '🔒 AES-256 Encrypted' : 'Local Vault'}</span>
-        <button type="button" className="footer-link" onClick={openOptionsPage}>
-          Backup & Settings
-        </button>
+        <div className="footer-links">
+          {!locked && trash.length > 0 && (
+            <button type="button" className="footer-link" onClick={() => void openTrashPage()}>
+              Trash ({trash.length})
+            </button>
+          )}
+          <button type="button" className="footer-link" onClick={openOptionsPage}>
+            Backup & Settings
+          </button>
+        </div>
       </footer>
 
       {statusMsg && (
         <div className="status-toast" role="status" aria-live="polite">
-          {statusMsg}
+          <span>{statusMsg}</span>
+          {undoAccountId && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => void handleUndoDelete()}
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
 
@@ -802,14 +858,14 @@ export function App() {
 
       <ModalDialog
         open={Boolean(deleteAccount)}
-        title="Delete Account?"
+        title="Move Account to Trash?"
         onClose={() => setDeleteAccount(null)}
         width={310}
       >
         {deleteAccount && (
           <div>
             <p style={{ marginTop: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Remove <strong>{deleteAccount.issuer}</strong> ({deleteAccount.label})? Make sure you have a backup or disabled 2FA on that site first.
+              Move <strong>{deleteAccount.issuer}</strong> ({deleteAccount.label}) to Trash? You can restore it within 30 days from Settings → Trash.
             </p>
             <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
               <button
@@ -826,7 +882,7 @@ export function App() {
                 style={{ flex: 1 }}
                 onClick={() => void handleConfirmDelete()}
               >
-                Delete
+                Move to Trash
               </button>
             </div>
           </div>

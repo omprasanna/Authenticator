@@ -516,6 +516,12 @@ body {
   color: var(--text-muted);
 }
 
+.footer-links {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .footer-link {
   border: 0;
   background: transparent;
@@ -609,6 +615,10 @@ body {
   bottom: 34px;
   left: 50%;
   transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
   padding: 6px 12px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.94);
@@ -619,6 +629,28 @@ body {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   z-index: 20;
   white-space: nowrap;
+}
+
+.status-toast > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.toast-action {
+  border: 1px solid rgba(129, 140, 248, 0.65);
+  background: rgba(99, 102, 241, 0.25);
+  color: #c7d2fe;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.toast-action:hover {
+  background: rgba(99, 102, 241, 0.45);
+  color: #ffffff;
 }
 
 /* Recovery Codes Modal */

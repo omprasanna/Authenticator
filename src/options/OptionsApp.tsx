@@ -13,16 +13,19 @@ import {
 } from '../core/importers';
 import { decodeQrFromBlob, parseScannedQrPayload } from '../core/qr-decode';
 import { getRecoveryCodeStats } from '../core/recovery-codes';
+import { getDaysRemainingInTrash } from '../core/trash';
 import {
   DEFAULT_SETTINGS,
   type Account,
   type Settings,
   type ThemePreference,
+  type TrashedAccount,
 } from '../core/types';
 import { ext, sendRuntimeMessage } from '../shared/browser';
 import {
   LockIcon,
   QrIcon,
+  RefreshIcon,
   SettingsIcon,
   ShieldIcon,
   TrashIcon,
@@ -32,18 +35,22 @@ import { applyTheme } from '../shared/theme';
 import { useAutoLockActivity } from '../shared/useAutoLockActivity';
 import {
   changeVaultPassphrase,
+  deleteTrashedAccountPermanently,
   disableVaultEncryption,
+  emptyTrash,
   enableVaultEncryption,
   loadVaultState,
   lockVault,
+  moveAccountToTrash,
   mutateAccounts,
+  restoreTrashedAccount,
   saveSettings,
   touchVaultActivity,
   unlockVault,
   wipeVault,
 } from '../shared/vault-store';
 
-type Section = 'security' | 'backup' | 'appearance' | 'accounts';
+type Section = 'security' | 'backup' | 'appearance' | 'accounts' | 'trash';
 
 function downloadTextFile(filename: string, content: string, mime = 'application/json'): void {
   const blob = new Blob([content], { type: mime });
@@ -56,17 +63,25 @@ function downloadTextFile(filename: string, content: string, mime = 'application
 }
 
 export function OptionsApp() {
-  const [section, setSection] = useState<Section>('security');
+  const [section, setSection] = useState<Section>(() =>
+    window.location.hash === '#trash' ? 'trash' : 'security',
+  );
   const [loading, setLoading] = useState(true);
   const [encrypted, setEncrypted] = useState(false);
   const [locked, setLocked] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [trash, setTrash] = useState<TrashedAccount[]>([]);
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   );
 
-  const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{
+    type: 'success' | 'error' | 'warning';
+    text: string;
+    undoAccountId?: string;
+  } | null>(null);
 
   // Unlock form
   const [unlockInput, setUnlockInput] = useState('');
@@ -92,6 +107,7 @@ export function OptionsApp() {
     setEncrypted(state.encrypted);
     setLocked(state.locked);
     setAccounts(state.accounts);
+    setTrash(state.trash);
     setSettings(state.settings);
     applyTheme(state.settings.theme);
     setLoading(false);
@@ -100,10 +116,23 @@ export function OptionsApp() {
   useAutoLockActivity(encrypted && !locked);
 
   useEffect(() => {
+    if (section !== 'trash' || locked || trash.length === 0) {
+      setConfirmEmptyTrash(false);
+    }
+  }, [section, locked, trash.length]);
+
+  useEffect(() => {
     void refresh();
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
     mq.addEventListener('change', onChange);
+
+    const onHashChange = () => {
+      if (window.location.hash === '#trash') {
+        setSection('trash');
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
 
     const onStorageChanged = (
       changes: Record<string, chrome.storage.StorageChange>,
@@ -123,6 +152,7 @@ export function OptionsApp() {
 
     return () => {
       mq.removeEventListener('change', onChange);
+      window.removeEventListener('hashchange', onHashChange);
       ext.storage.onChanged.removeListener(onStorageChanged);
     };
   }, [refresh]);
@@ -131,10 +161,9 @@ export function OptionsApp() {
     e.preventDefault();
     setNotice(null);
     try {
-      const accs = await unlockVault(unlockInput);
-      setAccounts(accs);
-      setLocked(false);
+      await unlockVault(unlockInput);
       setUnlockInput('');
+      await refresh();
       setNotice({ type: 'success', text: 'Vault unlocked.' });
     } catch (err) {
       setNotice({
@@ -353,9 +382,46 @@ export function OptionsApp() {
   }
 
   async function handleDeleteAccount(id: string): Promise<void> {
-    const next = await mutateAccounts((latest) => latest.filter((a) => a.id !== id));
-    setAccounts(next);
-    setNotice({ type: 'success', text: 'Account removed.' });
+    const res = await moveAccountToTrash(id);
+    setAccounts(res.accounts);
+    setTrash(res.trash);
+    if (res.removed) {
+      setNotice({
+        type: 'success',
+        text: `Moved ${res.removed.issuer} to Trash (kept for 30 days).`,
+        undoAccountId: res.removed.id,
+      });
+    }
+  }
+
+  async function handleRestoreFromTrash(id: string): Promise<void> {
+    const res = await restoreTrashedAccount(id);
+    setAccounts(res.accounts);
+    setTrash(res.trash);
+    if (res.restored) {
+      setNotice({
+        type: 'success',
+        text: `Restored ${res.restored.issuer} to your vault.`,
+      });
+    } else {
+      setNotice({
+        type: 'warning',
+        text: 'Account is no longer in Trash.',
+      });
+    }
+  }
+
+  async function handleDeletePermanently(id: string, issuer: string): Promise<void> {
+    const nextTrash = await deleteTrashedAccountPermanently(id);
+    setTrash(nextTrash);
+    setNotice({ type: 'warning', text: `Permanently deleted ${issuer}.` });
+  }
+
+  async function handleEmptyTrash(): Promise<void> {
+    await emptyTrash();
+    setTrash([]);
+    setConfirmEmptyTrash(false);
+    setNotice({ type: 'warning', text: 'Trash emptied permanently.' });
   }
 
   async function handleWipeVault(e: FormEvent): Promise<void> {
@@ -363,6 +429,7 @@ export function OptionsApp() {
     if (wipeConfirm.trim().toUpperCase() !== 'DELETE') return;
     await wipeVault();
     setAccounts([]);
+    setTrash([]);
     setEncrypted(false);
     setLocked(false);
     setWipeConfirm('');
@@ -403,6 +470,8 @@ export function OptionsApp() {
                 await sendRuntimeMessage({ type: 'LOCK_VAULT' });
                 setLocked(true);
                 setAccounts([]);
+                setTrash([]);
+                setNotice(null);
               }}
             >
               <LockIcon size={14} /> Lock Vault
@@ -411,7 +480,21 @@ export function OptionsApp() {
         </div>
       </header>
 
-      {notice && <div className={`alert alert-${notice.type}`}>{notice.text}</div>}
+      {notice && (
+        <div className={`alert alert-${notice.type}${notice.undoAccountId ? ' alert-row' : ''}`}>
+          <span>{notice.text}</span>
+          {notice.undoAccountId && (
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '4px 10px', fontSize: 12 }}
+              onClick={() => void handleRestoreFromTrash(notice.undoAccountId!)}
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
 
       {locked ? (
         <div className="card" style={{ maxWidth: 420, margin: '40px auto' }}>
@@ -467,6 +550,13 @@ export function OptionsApp() {
               onClick={() => setSection('accounts')}
             >
               <QrIcon size={15} /> Accounts ({accounts.length})
+            </button>
+            <button
+              type="button"
+              className={`nav-btn${section === 'trash' ? ' active' : ''}`}
+              onClick={() => setSection('trash')}
+            >
+              <TrashIcon size={15} /> Trash{trash.length > 0 ? ` (${trash.length})` : ''}
             </button>
           </nav>
 
@@ -924,6 +1014,119 @@ export function OptionsApp() {
                   </form>
                 </div>
               </>
+            )}
+
+            {section === 'trash' && (
+              <div className="card">
+                <div className="card-header-row">
+                  <div>
+                    <h2>Trash ({trash.length})</h2>
+                    <p className="card-desc">
+                      Deleted accounts are {encrypted ? 'kept encrypted in your vault' : 'kept in your local vault'} for 30 days before automatic purge. They are excluded from OTP generation and backups.
+                    </p>
+                  </div>
+                  {trash.length > 0 && (
+                    <div className="trash-actions">
+                      {confirmEmptyTrash ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => setConfirmEmptyTrash(false)}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            onClick={() => void handleEmptyTrash()}
+                          >
+                            Confirm Empty Trash
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-danger"
+                          onClick={() => setConfirmEmptyTrash(true)}
+                        >
+                          <TrashIcon size={14} /> Empty Trash
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {trash.length === 0 ? (
+                  <p style={{ color: 'var(--text-secondary)', marginBottom: 0 }}>
+                    Trash is empty. Accounts you delete will stay here for 30 days in case you need to restore them.
+                  </p>
+                ) : (
+                  <table className="vault-table">
+                    <thead>
+                      <tr>
+                        <th>Service</th>
+                        <th>Account</th>
+                        <th>Folder</th>
+                        <th>Expires In</th>
+                        <th style={{ textAlign: 'right' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {trash.map((entry) => {
+                        const daysLeft = getDaysRemainingInTrash(entry.deletedAt);
+                        return (
+                          <tr key={entry.account.id}>
+                            <td><strong>{entry.account.issuer}</strong></td>
+                            <td>{entry.account.label}</td>
+                            <td>{entry.account.folder || '—'}</td>
+                            <td>
+                              <span
+                                className="badge-pill"
+                                style={
+                                  daysLeft <= 3
+                                    ? { borderColor: 'var(--warning)', color: 'var(--warning)' }
+                                    : undefined
+                                }
+                              >
+                                {daysLeft <= 1 ? '< 1d left' : `${daysLeft}d left`}
+                              </span>
+                            </td>
+                            <td>
+                              <div className="trash-actions">
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  style={{ padding: '4px 9px', fontSize: 12 }}
+                                  title={`Restore ${entry.account.issuer}`}
+                                  onClick={() => void handleRestoreFromTrash(entry.account.id)}
+                                >
+                                  <RefreshIcon size={12} /> Restore
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-icon"
+                                  title={`Delete ${entry.account.issuer} forever`}
+                                  aria-label={`Delete ${entry.account.issuer} forever`}
+                                  style={{ color: 'var(--danger)' }}
+                                  onClick={() =>
+                                    void handleDeletePermanently(
+                                      entry.account.id,
+                                      entry.account.issuer,
+                                    )
+                                  }
+                                >
+                                  <TrashIcon size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
             )}
           </div>
         </div>
