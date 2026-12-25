@@ -36,6 +36,7 @@ import {
 import { AccountRow } from './components/AccountRow';
 import { AddAccountModal } from './components/AddAccountModal';
 import { EditAccountModal } from './components/EditAccountModal';
+import { RecoveryCodesModal } from './components/RecoveryCodesModal';
 import { ShowQrModal } from './components/ShowQrModal';
 import { UnlockView } from './components/UnlockView';
 
@@ -61,6 +62,7 @@ export function App() {
   const [addOpen, setAddOpen] = useState(false);
   const [qrAccount, setQrAccount] = useState<Account | null>(null);
   const [editAccount, setEditAccount] = useState<Account | null>(null);
+  const [recoveryAccountId, setRecoveryAccountId] = useState<string | null>(null);
   const [deleteAccount, setDeleteAccount] = useState<Account | null>(null);
 
   const [dragId, setDragId] = useState<string | null>(null);
@@ -101,6 +103,9 @@ export function App() {
 
   useEffect(() => {
     setRevealedIds(new Set());
+    if (locked) {
+      setRecoveryAccountId(null);
+    }
   }, [settings.privacyMode, locked]);
 
   useEffect(() => {
@@ -176,6 +181,7 @@ export function App() {
         !addOpen &&
         !qrAccount &&
         !editAccount &&
+        !recoveryAccountId &&
         !deleteAccount &&
         document.activeElement?.tagName !== 'INPUT' &&
         document.activeElement?.tagName !== 'TEXTAREA'
@@ -186,7 +192,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [addOpen, qrAccount, editAccount, deleteAccount]);
+  }, [addOpen, qrAccount, editAccount, recoveryAccountId, deleteAccount]);
 
   const folders = useMemo(() => {
     const set = new Set<string>();
@@ -417,6 +423,15 @@ export function App() {
     flashStatus(`Updated ${updated.issuer}`);
   }
 
+  async function handleSaveRecovery(
+    accountId: string,
+    updater: (latest: Account) => Account,
+  ): Promise<void> {
+    await updateAccounts((latest) =>
+      latest.map((a) => (a.id === accountId ? updater(a) : a)),
+    );
+  }
+
   async function handleConfirmDelete(): Promise<void> {
     if (!deleteAccount) return;
     const target = deleteAccount;
@@ -451,6 +466,11 @@ export function App() {
   function openOptionsPage(): void {
     void ext.runtime.openOptionsPage();
   }
+
+  const recoveryAccount = useMemo(
+    () => accounts.find((a) => a.id === recoveryAccountId) ?? null,
+    [accounts, recoveryAccountId],
+  );
 
   const canAutofill = activeTabId !== null && Boolean(activeHostname);
   const canReorder = !search.trim() && selectedFolder === 'ALL';
@@ -673,6 +693,7 @@ export function App() {
                         onAutofill={(a, c) => void handleAutofill(a, c)}
                         onToggleReveal={handleToggleReveal}
                         onTogglePin={(a) => void handleTogglePin(a)}
+                        onOpenRecovery={(a) => setRecoveryAccountId(a.id)}
                         onIncrementHotp={(a) => void handleIncrementHotp(a)}
                         onShowQr={setQrAccount}
                         onEdit={setEditAccount}
@@ -707,6 +728,7 @@ export function App() {
                         onAutofill={(a, c) => void handleAutofill(a, c)}
                         onToggleReveal={handleToggleReveal}
                         onTogglePin={(a) => void handleTogglePin(a)}
+                        onOpenRecovery={(a) => setRecoveryAccountId(a.id)}
                         onIncrementHotp={(a) => void handleIncrementHotp(a)}
                         onShowQr={setQrAccount}
                         onEdit={setEditAccount}
@@ -763,6 +785,19 @@ export function App() {
         existingFolders={folders}
         onClose={() => setEditAccount(null)}
         onSave={handleSaveEdit}
+      />
+
+      <RecoveryCodesModal
+        account={recoveryAccount}
+        encrypted={encrypted}
+        privacyMode={settings.privacyMode}
+        onClose={() => setRecoveryAccountId(null)}
+        onUpdateAccount={handleSaveRecovery}
+        onTouchActivity={async () => {
+          if (encrypted && !locked) {
+            await touchVaultActivity({ force: true });
+          }
+        }}
       />
 
       <ModalDialog

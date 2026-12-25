@@ -258,6 +258,7 @@ body {
   display: flex;
   align-items: center;
   gap: 5px;
+  overflow: hidden;
 }
 
 .issuer-name {
@@ -280,6 +281,19 @@ body {
   flex-shrink: 0;
 }
 
+.type-tag.folder-tag {
+  max-width: 68px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+
+.type-tag.warn-tag {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
 .account-label {
   font-size: 11.5px;
   color: var(--text-secondary);
@@ -291,8 +305,13 @@ body {
 .row-tools {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   opacity: 0.72;
+}
+
+.row-tools .btn-icon {
+  width: 24px;
+  height: 24px;
 }
 
 .account-row:hover .row-tools,
@@ -600,4 +619,158 @@ body {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   z-index: 20;
   white-space: nowrap;
+}
+
+/* Recovery Codes Modal */
+.recovery-header-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.recovery-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.recovery-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-solid);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.recovery-badge.warning {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.recovery-badge.muted {
+  background: var(--bg-elevated);
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.recovery-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.recovery-mini-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+  gap: 4px;
+}
+
+.recovery-list {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  max-height: 170px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.recovery-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.recovery-item.used {
+  opacity: 0.62;
+}
+
+.recovery-item input[type='checkbox'] {
+  margin: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.recovery-code-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border: 0;
+  padding: 1px 2px;
+  background: transparent;
+  text-align: left;
+}
+
+.recovery-code-text {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recovery-item.used .recovery-code-text {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.recovery-del-btn {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.recovery-prune-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.recovery-prune-row .recovery-hint {
+  margin-right: auto;
+}
+
+.recovery-notes-hidden {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.recovery-section-divider {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.recovery-hint {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.3;
 }

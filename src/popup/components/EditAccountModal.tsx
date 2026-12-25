@@ -20,6 +20,7 @@ export function EditAccountModal({
   const [label, setLabel] = useState('');
   const [folder, setFolder] = useState('');
   const [domainsText, setDomainsText] = useState('');
+  const [notes, setNotes] = useState('');
 
   useEffect(() => {
     if (account) {
@@ -27,6 +28,7 @@ export function EditAccountModal({
       setLabel(account.label);
       setFolder(account.folder);
       setDomainsText(account.domains.join(', '));
+      setNotes(account.notes ?? '');
     }
   }, [account]);
 
@@ -44,6 +46,7 @@ export function EditAccountModal({
       label: label.trim() || account.label,
       folder: folder.trim(),
       domains: Array.from(new Set(domains)),
+      notes: notes.trim() || undefined,
     });
     onClose();
   }
@@ -100,6 +103,17 @@ export function EditAccountModal({
               placeholder="github.com, gist.github.com"
               value={domainsText}
               onChange={(e) => setDomainsText(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="edit-notes">Notes (optional)</label>
+            <textarea
+              id="edit-notes"
+              className="textarea"
+              style={{ minHeight: 54, fontFamily: 'var(--font-sans)' }}
+              placeholder="Optional recovery hints or account notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
             />
           </div>
 

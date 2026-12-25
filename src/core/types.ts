@@ -2,6 +2,13 @@ export type OtpType = 'totp' | 'hotp' | 'steam';
 
 export type OtpAlgorithm = 'SHA-1' | 'SHA-256' | 'SHA-512';
 
+export interface RecoveryCode {
+  id: string;
+  code: string;
+  used: boolean;
+  usedAt?: number;
+}
+
 export interface Account {
   id: string;
   type: OtpType;
@@ -21,6 +28,10 @@ export interface Account {
   pinned: boolean;
   order: number;
   createdAt: number;
+  /** Optional single-use recovery / backup codes stored inside the vault */
+  recoveryCodes?: RecoveryCode[];
+  /** Optional freeform notes stored inside the vault */
+  notes?: string;
 }
 
 export type ThemePreference = 'system' | 'dark' | 'light';

@@ -12,6 +12,7 @@ import {
   parseImportText,
 } from '../core/importers';
 import { decodeQrFromBlob, parseScannedQrPayload } from '../core/qr-decode';
+import { getRecoveryCodeStats } from '../core/recovery-codes';
 import {
   DEFAULT_SETTINGS,
   type Account,
@@ -845,30 +846,54 @@ export function OptionsApp() {
                           <th>Type</th>
                           <th>Folder</th>
                           <th>Domains</th>
+                          <th>Recovery</th>
                           <th />
                         </tr>
                       </thead>
                       <tbody>
-                        {accounts.map((acc) => (
-                          <tr key={acc.id}>
-                            <td><strong>{acc.issuer}</strong></td>
-                            <td>{acc.label}</td>
-                            <td><span className="badge-pill">{acc.type.toUpperCase()}</span></td>
-                            <td>{acc.folder || '—'}</td>
-                            <td>{acc.domains.join(', ') || 'Auto'}</td>
-                            <td>
-                              <button
-                                type="button"
-                                className="btn-icon"
-                                title="Delete account"
-                                aria-label={`Delete ${acc.issuer}`}
-                                onClick={() => void handleDeleteAccount(acc.id)}
-                              >
-                                <TrashIcon size={14} />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                        {accounts.map((acc) => {
+                          const stats = getRecoveryCodeStats(acc.recoveryCodes);
+                          const hasNotes = Boolean(acc.notes?.trim());
+                          return (
+                            <tr key={acc.id}>
+                              <td><strong>{acc.issuer}</strong></td>
+                              <td>{acc.label}</td>
+                              <td><span className="badge-pill">{acc.type.toUpperCase()}</span></td>
+                              <td>{acc.folder || '—'}</td>
+                              <td>{acc.domains.join(', ') || 'Auto'}</td>
+                              <td>
+                                {stats.total > 0 ? (
+                                  <span
+                                    className="badge-pill"
+                                    style={
+                                      stats.unused === 0
+                                        ? { borderColor: 'var(--warning)', color: 'var(--warning)' }
+                                        : undefined
+                                    }
+                                    title={hasNotes ? `${stats.unused}/${stats.total} unused • Has notes` : undefined}
+                                  >
+                                    {stats.unused}/{stats.total} left
+                                  </span>
+                                ) : hasNotes ? (
+                                  <span className="badge-pill">Notes</span>
+                                ) : (
+                                  '—'
+                                )}
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn-icon"
+                                  title="Delete account"
+                                  aria-label={`Delete ${acc.issuer}`}
+                                  onClick={() => void handleDeleteAccount(acc.id)}
+                                >
+                                  <TrashIcon size={14} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   )}

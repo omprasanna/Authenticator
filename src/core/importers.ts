@@ -3,6 +3,7 @@ import { readBackupFile } from './crypto';
 import { extractHostname } from './domain-match';
 import { parseGoogleMigrationUri } from './google-migration';
 import { buildOtpAuthUri, parseOtpAuthUri, type ParsedOtpAccount } from './otpauth';
+import { sanitizeRecoveryCodes } from './recovery-codes';
 import type { Account, BackupFileV1, OtpAlgorithm, OtpType } from './types';
 
 export interface ImportResult {
@@ -90,6 +91,9 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
       )
     : [];
 
+  const recoveryCodes = sanitizeRecoveryCodes(obj.recoveryCodes);
+  const notes = typeof obj.notes === 'string' ? obj.notes.trim() : '';
+
   return {
     id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : crypto.randomUUID(),
     type,
@@ -108,6 +112,8 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
       typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
         ? obj.createdAt
         : Date.now(),
+    ...(recoveryCodes.length > 0 ? { recoveryCodes } : {}),
+    ...(notes ? { notes } : {}),
   };
 }
 
@@ -177,6 +183,8 @@ function parseAegisJson(json: Record<string, unknown>): Account[] {
     const algorithm: OtpAlgorithm =
       rawAlgo === 'SHA256' ? 'SHA-256' : rawAlgo === 'SHA512' ? 'SHA-512' : 'SHA-1';
 
+    const note = typeof entry.note === 'string' ? entry.note.trim() : '';
+
     results.push({
       id: crypto.randomUUID(),
       type,
@@ -192,6 +200,7 @@ function parseAegisJson(json: Record<string, unknown>): Account[] {
       pinned: false,
       order: results.length,
       createdAt: Date.now(),
+      ...(note ? { notes: note } : {}),
     });
   }
   return results;

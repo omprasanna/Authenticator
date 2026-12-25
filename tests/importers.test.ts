@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mergeImportedAccounts } from '../src/core/importers';
+import { createBackupFile } from '../src/core/crypto';
+import { mergeImportedAccounts, parseImportText } from '../src/core/importers';
 import type { Account } from '../src/core/types';
 
 function makeAccount(overrides: Partial<Account> = {}): Account {
@@ -77,5 +78,44 @@ describe('mergeImportedAccounts', () => {
     const { added } = mergeImportedAccounts([], [makeAccount({ secret: 'A' })]);
 
     expect(added).toHaveLength(0);
+  });
+});
+
+describe('parseImportText', () => {
+  it('preserves recoveryCodes and notes through backup round-trip and imports Aegis note', async () => {
+    const accountWithRecovery = makeAccount({
+      id: 'rec-1',
+      recoveryCodes: [
+        { id: 'rc-1', code: 'ABCD-1234', used: false },
+        { id: 'rc-2', code: 'EFGH-5678', used: true, usedAt: 1700000000000 },
+      ],
+      notes: 'Primary hardware key fallback',
+    });
+
+    const backup = await createBackupFile([accountWithRecovery], 'passphrase-123');
+    const restored = await parseImportText(JSON.stringify(backup), 'passphrase-123');
+
+    expect(restored.errors).toHaveLength(0);
+    expect(restored.accounts).toHaveLength(1);
+    expect(restored.accounts[0].recoveryCodes).toEqual(accountWithRecovery.recoveryCodes);
+    expect(restored.accounts[0].notes).toBe('Primary hardware key fallback');
+
+    const aegisJson = JSON.stringify({
+      version: 1,
+      db: {
+        entries: [
+          {
+            type: 'totp',
+            issuer: 'Example',
+            name: 'alice@example.com',
+            note: 'Stored in Aegis',
+            info: { secret: 'JBSWY3DPEHPK3PXP', algo: 'SHA1', digits: 6, period: 30 },
+          },
+        ],
+      },
+    });
+    const aegisResult = await parseImportText(aegisJson);
+    expect(aegisResult.accounts).toHaveLength(1);
+    expect(aegisResult.accounts[0].notes).toBe('Stored in Aegis');
   });
 });

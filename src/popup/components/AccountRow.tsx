@@ -1,4 +1,5 @@
 import { formatMaskedOtpDisplay, formatOtpDisplay, type GeneratedCodeInfo } from '../../core/otp';
+import { getRecoveryCodeStats } from '../../core/recovery-codes';
 import type { Account } from '../../core/types';
 import { getIssuerColor, getIssuerInitials } from '../../shared/avatar';
 import {
@@ -7,6 +8,7 @@ import {
   EditIcon,
   EyeIcon,
   EyeOffIcon,
+  KeyIcon,
   PinIcon,
   QrIcon,
   RefreshIcon,
@@ -29,6 +31,7 @@ interface AccountRowProps {
   onAutofill: (account: Account, code: string) => void;
   onToggleReveal?: (accountId: string) => void;
   onTogglePin: (account: Account) => void;
+  onOpenRecovery: (account: Account) => void;
   onIncrementHotp: (account: Account) => void;
   onShowQr: (account: Account) => void;
   onEdit: (account: Account) => void;
@@ -55,6 +58,7 @@ export function AccountRow({
   onAutofill,
   onToggleReveal,
   onTogglePin,
+  onOpenRecovery,
   onIncrementHotp,
   onShowQr,
   onEdit,
@@ -86,6 +90,21 @@ export function AccountRow({
     : isWarning
       ? 'var(--warning)'
       : 'var(--accent-solid)';
+
+  const recoveryStats = getRecoveryCodeStats(account.recoveryCodes);
+  const hasNotes = Boolean(account.notes?.trim());
+  const recoveryTitle =
+    recoveryStats.total > 0
+      ? `Recovery codes (${recoveryStats.unused}/${recoveryStats.total} unused)${hasNotes ? ' & notes' : ''}`
+      : hasNotes
+        ? 'Recovery codes & notes (has notes)'
+        : 'Add recovery codes & notes';
+  const recoveryColorStyle =
+    recoveryStats.total > 0 && recoveryStats.unused === 0
+      ? { color: 'var(--warning)' }
+      : recoveryStats.total > 0 || hasNotes
+        ? { color: 'var(--accent)' }
+        : undefined;
 
   return (
     <div
@@ -121,7 +140,19 @@ export function AccountRow({
             {account.type !== 'totp' && (
               <span className="type-tag">{account.type}</span>
             )}
-            {account.folder && <span className="type-tag">{account.folder}</span>}
+            {account.folder && (
+              <span className="type-tag folder-tag" title={account.folder}>
+                {account.folder}
+              </span>
+            )}
+            {recoveryStats.total > 0 && (
+              <span
+                className={`type-tag${recoveryStats.unused === 0 ? ' warn-tag' : ''}`}
+                title={`${recoveryStats.unused} of ${recoveryStats.total} recovery codes unused`}
+              >
+                {recoveryStats.unused}/{recoveryStats.total}
+              </span>
+            )}
           </div>
           <div className="account-label" title={account.label}>
             {account.label}
@@ -138,6 +169,16 @@ export function AccountRow({
             style={account.pinned ? { color: 'var(--accent)' } : undefined}
           >
             <PinIcon size={13} />
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            title={recoveryTitle}
+            aria-label={recoveryTitle}
+            onClick={() => onOpenRecovery(account)}
+            style={recoveryColorStyle}
+          >
+            <KeyIcon size={13} />
           </button>
           <button
             type="button"
