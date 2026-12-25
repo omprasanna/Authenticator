@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { encodeBase32 } from '../src/core/base32';
-import { formatOtpDisplay, generateHOTP, generateSteamCode, generateTOTP } from '../src/core/otp';
+import {
+  formatMaskedOtpDisplay,
+  formatOtpDisplay,
+  generateHOTP,
+  generateSteamCode,
+  generateTOTP,
+} from '../src/core/otp';
 
 // RFC 4226 / RFC 6238 standard test secrets
 const SECRET_20 = encodeBase32(new TextEncoder().encode('12345678901234567890'));
@@ -62,5 +68,12 @@ describe('Steam Guard & Formatting', () => {
     expect(formatOtpDisplay('482910', 'totp')).toBe('482 910');
     expect(formatOtpDisplay('12345678', 'totp')).toBe('1234 5678');
     expect(formatOtpDisplay('K7M9P', 'steam')).toBe('K7M9P');
+  });
+
+  it('masks 6-digit, 8-digit, Steam, and placeholder codes for Privacy Mode', () => {
+    expect(formatMaskedOtpDisplay('482910', 'totp')).toBe('••• •••');
+    expect(formatMaskedOtpDisplay('12345678', 'totp')).toBe('•••• ••••');
+    expect(formatMaskedOtpDisplay('K7M9P', 'steam')).toBe('•••••');
+    expect(formatMaskedOtpDisplay('------', 'totp')).toBe('••• •••');
   });
 });

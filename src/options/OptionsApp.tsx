@@ -804,6 +804,23 @@ export function OptionsApp() {
                     }
                   />
                 </div>
+
+                <div className="toggle-row">
+                  <div>
+                    <label htmlFor="privacy-mode-toggle">Privacy Mode (Hide Codes)</label>
+                    <small>
+                      Mask OTP codes (••• •••) in the popup to prevent shoulder-surfing. Click any masked code to copy or use the eye icon to reveal it.
+                    </small>
+                  </div>
+                  <input
+                    id="privacy-mode-toggle"
+                    type="checkbox"
+                    checked={settings.privacyMode}
+                    onChange={(e) =>
+                      void handleUpdateSettings({ privacyMode: e.target.checked })
+                    }
+                  />
+                </div>
               </div>
             )}
 

@@ -204,3 +204,66 @@ describe('pending scan concurrency', () => {
     expect(stored[0].hostname).toBe('new.example');
   });
 });
+
+describe('settings persistence', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    local.store.clear();
+    session.store.clear();
+
+    vi.stubGlobal('chrome', {
+      storage: {
+        local,
+        session,
+      },
+      alarms: {
+        create: vi.fn(async () => {}),
+        clear: vi.fn(async () => true),
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('defaults privacyMode to false when storage is empty or legacy settings exist', async () => {
+    const { getSettings } = await import('../src/shared/vault-store');
+
+    const emptyDefaults = await getSettings();
+    expect(emptyDefaults.privacyMode).toBe(false);
+
+    local.store.set('authenticator_settings_v1', {
+      theme: 'dark',
+      autoLockMinutes: 30,
+      showNextCode: false,
+    });
+
+    const migrated = await getSettings();
+    expect(migrated).toEqual({
+      theme: 'dark',
+      autoLockMinutes: 30,
+      showNextCode: false,
+      privacyMode: false,
+    });
+  });
+
+  it('persists privacyMode while preserving other settings', async () => {
+    const { getSettings, saveSettings } = await import('../src/shared/vault-store');
+
+    await saveSettings({ theme: 'light', autoLockMinutes: 5 });
+    const updated = await saveSettings({ privacyMode: true });
+
+    expect(updated).toEqual({
+      theme: 'light',
+      autoLockMinutes: 5,
+      showNextCode: true,
+      privacyMode: true,
+    });
+
+    const reloaded = await getSettings();
+    expect(reloaded.privacyMode).toBe(true);
+    expect(reloaded.theme).toBe('light');
+    expect(reloaded.autoLockMinutes).toBe(5);
+  });
+});

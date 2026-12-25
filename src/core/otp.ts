@@ -177,3 +177,10 @@ export function formatOtpDisplay(code: string, type: Account['type']): string {
   if (code.length === 8) return `${code.slice(0, 4)} ${code.slice(4)}`;
   return code;
 }
+
+/**
+ * Masks OTP digits for Privacy Mode (e.g., "••• •••" or "•••••").
+ */
+export function formatMaskedOtpDisplay(code: string, type: Account['type']): string {
+  return formatOtpDisplay(code, type).replace(/\S/g, '•');
+}

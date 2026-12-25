@@ -47,12 +47,16 @@ body {
   font-size: 14px;
   font-weight: 700;
   letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .scan-chip {
@@ -306,8 +310,10 @@ body {
 
 .code-btn {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
+  row-gap: 2px;
   padding: 2px 6px 2px 0;
   border: 0;
   background: transparent;
@@ -323,6 +329,7 @@ body {
   font-variant-numeric: tabular-nums;
   color: var(--accent);
   line-height: 1.1;
+  white-space: nowrap;
 }
 
 .otp-digits.urgent {
@@ -333,11 +340,22 @@ body {
   color: var(--warning);
 }
 
+.otp-digits.masked {
+  letter-spacing: 0.1em;
+  opacity: 0.85;
+}
+
+.reveal-btn {
+  width: 24px;
+  height: 24px;
+}
+
 .next-code-hint {
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .copied-pill {
@@ -347,6 +365,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  white-space: nowrap;
 }
 
 .code-actions {

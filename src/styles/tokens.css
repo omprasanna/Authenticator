@@ -336,6 +336,16 @@ dialog.auth-dialog::backdrop {
   color: var(--text-primary);
 }
 
+.btn-icon.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-solid);
+  color: var(--accent);
+}
+
+.btn-icon.active:hover {
+  filter: brightness(1.08);
+}
+
 .alert {
   padding: 8px 10px;
   border-radius: var(--radius-sm);

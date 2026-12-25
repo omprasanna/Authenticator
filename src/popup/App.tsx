@@ -12,6 +12,8 @@ import {
 } from '../core/types';
 import { ext, getActiveTab, sendRuntimeMessage } from '../shared/browser';
 import {
+  EyeIcon,
+  EyeOffIcon,
   LockIcon,
   PlusIcon,
   ScanIcon,
@@ -27,6 +29,7 @@ import {
   lockVault,
   mutateAccounts,
   removePendingScans,
+  saveSettings,
   touchVaultActivity,
   unlockVault,
 } from '../shared/vault-store';
@@ -53,6 +56,7 @@ export function App() {
   const [codes, setCodes] = useState<Record<string, GeneratedCodeInfo>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
 
   const [addOpen, setAddOpen] = useState(false);
   const [qrAccount, setQrAccount] = useState<Account | null>(null);
@@ -94,6 +98,10 @@ export function App() {
   }, []);
 
   useAutoLockActivity(encrypted && !locked);
+
+  useEffect(() => {
+    setRevealedIds(new Set());
+  }, [settings.privacyMode, locked]);
 
   useEffect(() => {
     void refreshState();
@@ -373,6 +381,29 @@ export function App() {
     );
   }
 
+  async function handleTogglePrivacyMode(): Promise<void> {
+    const next = await saveSettings({ privacyMode: !settings.privacyMode });
+    setSettings(next);
+    setRevealedIds(new Set());
+    flashStatus(
+      next.privacyMode
+        ? 'Privacy Mode on — codes hidden'
+        : 'Privacy Mode off — codes visible',
+    );
+  }
+
+  function handleToggleReveal(accountId: string): void {
+    setRevealedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(accountId)) {
+        next.delete(accountId);
+      } else {
+        next.add(accountId);
+      }
+      return next;
+    });
+  }
+
   async function handleIncrementHotp(account: Account): Promise<void> {
     await updateAccounts((latest) =>
       latest.map((a) => (a.id === account.id ? { ...a, counter: a.counter + 1 } : a)),
@@ -454,6 +485,24 @@ export function App() {
                 onClick={() => setAddOpen(true)}
               >
                 <PlusIcon size={16} />
+              </button>
+              <button
+                type="button"
+                className={`btn-icon${settings.privacyMode ? ' active' : ''}`}
+                title={
+                  settings.privacyMode
+                    ? 'Disable Privacy Mode (show codes)'
+                    : 'Enable Privacy Mode (hide codes)'
+                }
+                aria-label={
+                  settings.privacyMode
+                    ? 'Disable Privacy Mode'
+                    : 'Enable Privacy Mode'
+                }
+                aria-pressed={settings.privacyMode}
+                onClick={() => void handleTogglePrivacyMode()}
+              >
+                {settings.privacyMode ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
               </button>
             </>
           )}
@@ -617,9 +666,12 @@ export function App() {
                         matched
                         copied={copiedId === acc.id}
                         showNextCode={settings.showNextCode}
+                        privacyMode={settings.privacyMode}
+                        revealed={revealedIds.has(acc.id)}
                         canAutofill={canAutofill}
                         onCopy={(a, c) => void handleCopy(a, c)}
                         onAutofill={(a, c) => void handleAutofill(a, c)}
+                        onToggleReveal={handleToggleReveal}
                         onTogglePin={(a) => void handleTogglePin(a)}
                         onIncrementHotp={(a) => void handleIncrementHotp(a)}
                         onShowQr={setQrAccount}
@@ -645,12 +697,15 @@ export function App() {
                         codeInfo={codes[acc.id]}
                         copied={copiedId === acc.id}
                         showNextCode={settings.showNextCode}
+                        privacyMode={settings.privacyMode}
+                        revealed={revealedIds.has(acc.id)}
                         canAutofill={canAutofill}
                         draggable={canReorder}
                         isDragging={dragId === acc.id}
                         isDragOver={dragOverId === acc.id && dragId !== acc.id}
                         onCopy={(a, c) => void handleCopy(a, c)}
                         onAutofill={(a, c) => void handleAutofill(a, c)}
+                        onToggleReveal={handleToggleReveal}
                         onTogglePin={(a) => void handleTogglePin(a)}
                         onIncrementHotp={(a) => void handleIncrementHotp(a)}
                         onShowQr={setQrAccount}

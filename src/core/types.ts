@@ -31,12 +31,15 @@ export interface Settings {
   autoLockMinutes: number;
   /** Preview next code when <= 5 seconds remain */
   showNextCode: boolean;
+  /** Mask OTP codes in the popup to prevent shoulder-surfing */
+  privacyMode: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   autoLockMinutes: 15,
   showNextCode: true,
+  privacyMode: false,
 };
 
 export interface VaultPayload {

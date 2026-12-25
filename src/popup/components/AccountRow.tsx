@@ -1,10 +1,12 @@
-import { formatOtpDisplay, type GeneratedCodeInfo } from '../../core/otp';
+import { formatMaskedOtpDisplay, formatOtpDisplay, type GeneratedCodeInfo } from '../../core/otp';
 import type { Account } from '../../core/types';
 import { getIssuerColor, getIssuerInitials } from '../../shared/avatar';
 import {
   BoltIcon,
   CheckIcon,
   EditIcon,
+  EyeIcon,
+  EyeOffIcon,
   PinIcon,
   QrIcon,
   RefreshIcon,
@@ -17,12 +19,15 @@ interface AccountRowProps {
   matched?: boolean;
   copied: boolean;
   showNextCode: boolean;
+  privacyMode?: boolean;
+  revealed?: boolean;
   canAutofill: boolean;
   draggable?: boolean;
   isDragging?: boolean;
   isDragOver?: boolean;
   onCopy: (account: Account, code: string) => void;
   onAutofill: (account: Account, code: string) => void;
+  onToggleReveal?: (accountId: string) => void;
   onTogglePin: (account: Account) => void;
   onIncrementHotp: (account: Account) => void;
   onShowQr: (account: Account) => void;
@@ -40,12 +45,15 @@ export function AccountRow({
   matched = false,
   copied,
   showNextCode,
+  privacyMode = false,
+  revealed = false,
   canAutofill,
   draggable = false,
   isDragging = false,
   isDragOver = false,
   onCopy,
   onAutofill,
+  onToggleReveal,
   onTogglePin,
   onIncrementHotp,
   onShowQr,
@@ -58,6 +66,12 @@ export function AccountRow({
 }: AccountRowProps) {
   const code = codeInfo?.code ?? '------';
   const formatted = formatOtpDisplay(code, account.type);
+  const isMasked = Boolean(privacyMode && !revealed && code !== 'ERROR');
+  const displayCode = isMasked ? formatMaskedOtpDisplay(code, account.type) : formatted;
+  const displayNextCode =
+    !isMasked && codeInfo?.nextCode
+      ? formatOtpDisplay(codeInfo.nextCode, account.type)
+      : null;
   const remaining = codeInfo?.remainingSeconds ?? 30;
   const progress = codeInfo?.progress ?? 1;
 
@@ -159,26 +173,48 @@ export function AccountRow({
         <button
           type="button"
           className="code-btn"
-          title="Click to copy code"
+          title={isMasked ? 'Click to copy hidden code' : 'Click to copy code'}
+          aria-label={
+            isMasked
+              ? `Copy hidden ${account.issuer} code`
+              : `Copy ${account.issuer} code`
+          }
           onClick={() => onCopy(account, code)}
         >
           <span
-            className={`otp-digits${isUrgent ? ' urgent' : isWarning ? ' warning' : ''}`}
+            className={`otp-digits${isMasked ? ' masked' : ''}${isUrgent ? ' urgent' : isWarning ? ' warning' : ''}`}
           >
-            {formatted}
+            {displayCode}
           </span>
           {copied ? (
             <span className="copied-pill">
               <CheckIcon size={12} /> Copied
             </span>
-          ) : showNextCode && isUrgent && codeInfo?.nextCode ? (
+          ) : showNextCode && isUrgent && displayNextCode ? (
             <span className="next-code-hint">
-              Next {formatOtpDisplay(codeInfo.nextCode, account.type)}
+              Next {displayNextCode}
             </span>
           ) : null}
         </button>
 
         <div className="code-actions">
+          {privacyMode && code !== 'ERROR' && (
+            <button
+              type="button"
+              className={`btn-icon reveal-btn${revealed ? ' active' : ''}`}
+              title={revealed ? 'Hide code' : 'Reveal code'}
+              aria-label={
+                revealed
+                  ? `Hide ${account.issuer} code`
+                  : `Reveal ${account.issuer} code`
+              }
+              aria-pressed={revealed}
+              onClick={() => onToggleReveal?.(account.id)}
+            >
+              {revealed ? <EyeOffIcon size={13} /> : <EyeIcon size={13} />}
+            </button>
+          )}
+
           {canAutofill && (
             <button
               type="button"

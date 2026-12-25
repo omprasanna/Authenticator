@@ -49,3 +49,5 @@ next-env.d.ts
 .eslintcache
 .turbo
 .swc
+/docs/
+/.idea/
