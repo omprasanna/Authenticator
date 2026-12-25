@@ -66,6 +66,188 @@ export function appendRecoveryCodes(
   };
 }
 
+const PROSE_WORDS = new Set([
+  'keep',
+  'your',
+  'code',
+  'codes',
+  'safe',
+  'save',
+  'here',
+  'each',
+  'only',
+  'used',
+  'once',
+  'time',
+  'need',
+  'more',
+  'date',
+  'this',
+  'that',
+  'with',
+  'from',
+  'have',
+  'they',
+  'them',
+  'when',
+  'will',
+  'lost',
+  'back',
+  'backup',
+  'recovery',
+  'factor',
+  'single',
+  'account',
+  'store',
+  'these',
+  'print',
+  'secure',
+  'warning',
+  'important',
+  'note',
+  'notes',
+  'please',
+  'never',
+  'share',
+]);
+
+function hasConsistentAlphaCase(parts: string[]): boolean {
+  return parts.every((p) => /^[a-z]+$/.test(p)) || parts.every((p) => /^[A-Z]+$/.test(p));
+}
+
+function looksLikeRecoveryCode(candidate: string): boolean {
+  if (!candidate || candidate.length < 4 || candidate.length > 64) {
+    return false;
+  }
+  const lower = candidate.toLowerCase();
+  if (lower.includes('://') || lower.includes('www.') || candidate.includes('@')) {
+    return false;
+  }
+  if (/[?!.:()]/.test(candidate)) {
+    return false;
+  }
+
+  const tokens = candidate.split(' ').filter(Boolean);
+  if (tokens.length === 1) {
+    const token = tokens[0];
+    if (!/^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$/.test(token)) return false;
+    if (/^\d+$/.test(token)) return token.length >= 6;
+    if (/[-_]/.test(token)) {
+      const parts = token.split(/[-_]/);
+      if (parts.some((p) => PROSE_WORDS.has(p.toLowerCase()))) return false;
+      if (/\d/.test(token)) return token.length >= 6;
+      if (parts.some((p) => /^[A-Z][a-z]+$/.test(p))) return false;
+      return (
+        parts.every((p) => p.length === parts[0].length && p.length >= 4) &&
+        hasConsistentAlphaCase(parts)
+      );
+    }
+    return token.length >= 6 && /\d/.test(token);
+  }
+
+  if (tokens.length >= 2 && tokens.length <= 6) {
+    if (!tokens.every((t) => /^[A-Za-z0-9-]+$/.test(t))) return false;
+    if (tokens.some((t) => PROSE_WORDS.has(t.toLowerCase()))) return false;
+    if (tokens.every((t) => /^\d+$/.test(t))) {
+      const totalDigits = tokens.reduce((sum, t) => sum + t.length, 0);
+      return tokens.every((t) => t.length >= 2) && totalDigits >= 6;
+    }
+    if (tokens.every((t) => /\d/.test(t) && t.length >= 3)) {
+      return true;
+    }
+    if (tokens.every((t) => /^[A-Za-z]+$/.test(t))) {
+      return (
+        tokens.every((t) => t.length === tokens[0].length && t.length >= 4) &&
+        hasConsistentAlphaCase(tokens)
+      );
+    }
+    return false;
+  }
+
+  return false;
+}
+
+function extractFileCodeCandidates(rawText: string): string[] {
+  const withoutBom = rawText.replace(/^\uFEFF/, '');
+  const lines = withoutBom.split(/\r?\n/);
+  const candidates: string[] = [];
+
+  for (const line of lines) {
+    const trimmedLine = line.trim();
+    if (!trimmedLine || trimmedLine.startsWith('#') || trimmedLine.startsWith('//')) {
+      continue;
+    }
+
+    const lowerLine = trimmedLine.toLowerCase();
+    // Skip metadata / prose lines such as "Date: Dec 25, 2026" or "Visit https://..."
+    if (
+      lowerLine.includes('://') ||
+      lowerLine.includes('www.') ||
+      trimmedLine.includes('@') ||
+      /[:?!]/.test(trimmedLine)
+    ) {
+      continue;
+    }
+
+    const segments = trimmedLine.split(/\t| {2,}|[,;]+/);
+    for (const seg of segments) {
+      const cleaned = normalizeRecoveryCodeLine(seg);
+      if (!looksLikeRecoveryCode(cleaned)) continue;
+      candidates.push(cleaned);
+    }
+  }
+
+  return candidates;
+}
+
+/**
+ * Extracts recovery codes from a downloaded provider `.txt` file (GitHub, Google,
+ * Discord, Proton, Cloudflare, etc.), skipping headers, comments, URLs, emails,
+ * and prose notes while supporting two-column layouts and bullet/number prefixes.
+ */
+export function parseRecoveryCodesFileText(rawText: string): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const code of extractFileCodeCandidates(rawText)) {
+    const key = code.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(code);
+  }
+
+  return result;
+}
+
+/**
+ * Parses a `.txt` recovery codes file and appends new unique codes to `existing`.
+ */
+export function appendRecoveryCodesFromFile(
+  existing: RecoveryCode[],
+  rawText: string,
+): { next: RecoveryCode[]; addedCount: number; skippedDuplicates: number } {
+  const candidates = extractFileCodeCandidates(rawText);
+  const existingKeys = new Set(existing.map((item) => item.code.trim().toLowerCase()));
+  const added: RecoveryCode[] = [];
+
+  for (const code of candidates) {
+    const key = code.toLowerCase();
+    if (existingKeys.has(key)) continue;
+    existingKeys.add(key);
+    added.push({
+      id: crypto.randomUUID(),
+      code,
+      used: false,
+    });
+  }
+
+  return {
+    next: [...existing, ...added],
+    addedCount: added.length,
+    skippedDuplicates: Math.max(0, candidates.length - added.length),
+  };
+}
+
 /**
  * Validates and normalizes untrusted/imported recovery code entries.
  * Accepts either RecoveryCode-shaped objects or plain strings.

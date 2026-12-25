@@ -19,6 +19,8 @@ interface AccountRowProps {
   account: Account;
   codeInfo?: GeneratedCodeInfo;
   matched?: boolean;
+  selected?: boolean;
+  shortcutNumber?: number;
   copied: boolean;
   showNextCode: boolean;
   privacyMode?: boolean;
@@ -46,6 +48,8 @@ export function AccountRow({
   account,
   codeInfo,
   matched = false,
+  selected = false,
+  shortcutNumber,
   copied,
   showNextCode,
   privacyMode = false,
@@ -108,7 +112,8 @@ export function AccountRow({
 
   return (
     <div
-      className={`account-row${matched ? ' matched' : ''}${isDragging ? ' dragging' : ''}${isDragOver ? ' drag-over' : ''}`}
+      className={`account-row${matched ? ' matched' : ''}${selected ? ' selected' : ''}${isDragging ? ' dragging' : ''}${isDragOver ? ' drag-over' : ''}`}
+      data-selected={selected ? 'true' : undefined}
       draggable={draggable}
       onDragStart={() => onDragStart?.(account.id)}
       onDragOver={(e) => {
@@ -211,6 +216,11 @@ export function AccountRow({
       </div>
 
       <div className="row-bottom">
+        {shortcutNumber !== undefined && (
+          <kbd className="shortcut-kbd" aria-hidden="true" title={`Press ${shortcutNumber} to copy`}>
+            {shortcutNumber}
+          </kbd>
+        )}
         <button
           type="button"
           className="code-btn"
@@ -260,7 +270,7 @@ export function AccountRow({
             <button
               type="button"
               className={`autofill-btn${matched ? ' primary' : ''}`}
-              title="Fill code into current webpage"
+              title="Fill code into current webpage (Shift+Enter or Alt+Shift+A)"
               onClick={() => onAutofill(account, code)}
             >
               <BoltIcon size={11} />

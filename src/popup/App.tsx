@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_BACKUP_META, getBackupReminderState } from '../core/backup-reminder';
 import { extractHostname, getMatchingAccounts } from '../core/domain-match';
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
+import { resolvePopupShortcut, stepSelectionIndex } from '../core/keyboard-nav';
 import { generateAccountCode, type GeneratedCodeInfo } from '../core/otp';
 import { parseScannedQrPayload } from '../core/qr-decode';
 import {
@@ -13,6 +14,7 @@ import {
   type Settings,
   type TrashedAccount,
 } from '../core/types';
+import { autofillCodeInTab } from '../shared/autofill-client';
 import { ext, getActiveTab, sendRuntimeMessage } from '../shared/browser';
 import { scheduleClipboardAutoClear } from '../shared/clipboard';
 import {
@@ -68,6 +70,7 @@ export function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [undoAccountId, setUndoAccountId] = useState<string | null>(null);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
+  const [selectedIndex, setSelectedIndex] = useState<number>(0);
 
   const [addOpen, setAddOpen] = useState(false);
   const [qrAccount, setQrAccount] = useState<Account | null>(null);
@@ -198,27 +201,7 @@ export function App() {
     };
   }, [accounts, locked, settings.showNextCode]);
 
-  // Keyboard shortcut: "/" focuses search
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === '/' &&
-        !addOpen &&
-        !qrAccount &&
-        !editAccount &&
-        !recoveryAccountId &&
-        !deleteAccount &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'TEXTAREA'
-      ) {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [addOpen, qrAccount, editAccount, recoveryAccountId, deleteAccount]);
-
+  // Keyboard shortcut: "/" focuses search (replaced with full nav handler below)
   const folders = useMemo(() => {
     const set = new Set<string>();
     for (const acc of accounts) {
@@ -260,6 +243,32 @@ export function App() {
       );
     });
   }, [sortedAccounts, search, selectedFolder, matchedIds]);
+
+  const visibleAccounts = useMemo(
+    () => [...matchedAccounts, ...filteredAccounts],
+    [matchedAccounts, filteredAccounts],
+  );
+
+  // Reset highlighted row whenever search or folder filter changes
+  useEffect(() => {
+    setSelectedIndex(visibleAccounts.length > 0 ? 0 : -1);
+  }, [search, selectedFolder]);
+
+  // Clamp highlighted row when account count changes
+  useEffect(() => {
+    setSelectedIndex((curr) => {
+      if (visibleAccounts.length === 0) return -1;
+      if (curr < 0) return 0;
+      return Math.min(curr, visibleAccounts.length - 1);
+    });
+  }, [visibleAccounts.length]);
+
+  // Keep keyboard-selected row visible inside the scroll container
+  useEffect(() => {
+    if (selectedIndex < 0) return;
+    const el = document.querySelector('[data-selected="true"]');
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIndex]);
 
   async function updateAccounts(
     updater: (latest: Account[]) => Account[],
@@ -389,16 +398,9 @@ export function App() {
       await touchVaultActivity({ force: true });
     }
     try {
-      await ext.scripting.executeScript({
-        target: { tabId: activeTabId },
-        files: ['content/autofill.js'],
-      });
-      const res = (await ext.tabs.sendMessage(activeTabId, {
-        type: 'AUTH_AUTOFILL_CODE',
-        code,
-      })) as { filled?: boolean } | undefined;
+      const res = await autofillCodeInTab(activeTabId, code);
 
-      if (res?.filled) {
+      if (res.filled) {
         flashStatus(`Filled ${account.issuer} code`);
         setTimeout(() => window.close(), 450);
       } else {
@@ -569,6 +571,95 @@ export function App() {
 
   const canAutofill = activeTabId !== null && Boolean(activeHostname);
   const canReorder = !search.trim() && selectedFolder === 'ALL';
+
+  // Keyboard-first popup navigation: "/", ArrowUp/Down, Enter, Shift+Enter, 1-9, Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      const active = document.activeElement;
+      const tag = active?.tagName ?? '';
+      const isSearchInput = active === searchInputRef.current;
+      const isTextInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      const isInteractiveControl = !isSearchInput && (tag === 'BUTTON' || tag === 'A');
+      const hasOpenModal = Boolean(
+        addOpen || qrAccount || editAccount || recoveryAccountId || deleteAccount,
+      );
+
+      const action = resolvePopupShortcut({
+        key: e.key,
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        locked,
+        hasOpenModal,
+        isSearchInput,
+        isTextInput,
+        isInteractiveControl,
+        visibleCount: visibleAccounts.length,
+        selectedIndex,
+      });
+
+      switch (action.type) {
+        case 'FOCUS_SEARCH':
+          e.preventDefault();
+          searchInputRef.current?.focus();
+          return;
+        case 'CLEAR_SEARCH':
+          e.preventDefault();
+          if (search) {
+            setSearch('');
+          } else {
+            searchInputRef.current?.blur();
+          }
+          return;
+        case 'MOVE_SELECTION':
+          e.preventDefault();
+          setSelectedIndex((curr) =>
+            stepSelectionIndex(curr, action.delta, visibleAccounts.length),
+          );
+          return;
+        case 'ACTIVATE_SELECTED': {
+          const acc = visibleAccounts[action.index];
+          const code = acc ? codes[acc.id]?.code : undefined;
+          if (!acc || !code || code === 'ERROR') return;
+          e.preventDefault();
+          if (action.action === 'autofill' && canAutofill) {
+            void handleAutofill(acc, code);
+          } else {
+            void handleCopy(acc, code);
+          }
+          return;
+        }
+        case 'QUICK_COPY': {
+          const acc = visibleAccounts[action.index];
+          const code = acc ? codes[acc.id]?.code : undefined;
+          if (!acc || !code || code === 'ERROR') return;
+          e.preventDefault();
+          setSelectedIndex(action.index);
+          void handleCopy(acc, code);
+          return;
+        }
+        case 'NONE':
+          return;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    addOpen,
+    qrAccount,
+    editAccount,
+    recoveryAccountId,
+    deleteAccount,
+    locked,
+    visibleAccounts,
+    selectedIndex,
+    search,
+    codes,
+    canAutofill,
+  ]);
 
   return (
     <div className="popup-shell">
@@ -801,12 +892,14 @@ export function App() {
                       <span>Current Site</span>
                       <span className="site-badge">● {activeHostname}</span>
                     </div>
-                    {matchedAccounts.map((acc) => (
+                    {matchedAccounts.map((acc, idx) => (
                       <AccountRow
                         key={acc.id}
                         account={acc}
                         codeInfo={codes[acc.id]}
                         matched
+                        selected={selectedIndex === idx}
+                        shortcutNumber={idx < 9 ? idx + 1 : undefined}
                         copied={copiedId === acc.id}
                         showNextCode={settings.showNextCode}
                         privacyMode={settings.privacyMode}
@@ -834,11 +927,15 @@ export function App() {
                         <span>{filteredAccounts.length}</span>
                       </div>
                     )}
-                    {filteredAccounts.map((acc) => (
+                    {filteredAccounts.map((acc, idx) => {
+                      const globalIdx = matchedAccounts.length + idx;
+                      return (
                       <AccountRow
                         key={acc.id}
                         account={acc}
                         codeInfo={codes[acc.id]}
+                        selected={selectedIndex === globalIdx}
+                        shortcutNumber={globalIdx < 9 ? globalIdx + 1 : undefined}
                         copied={copiedId === acc.id}
                         showNextCode={settings.showNextCode}
                         privacyMode={settings.privacyMode}
@@ -864,7 +961,8 @@ export function App() {
                           setDragOverId(null);
                         }}
                       />
-                    ))}
+                      );
+                    })}
                   </section>
                 )}
 

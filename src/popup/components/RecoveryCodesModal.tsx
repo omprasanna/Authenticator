@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import {
   appendRecoveryCodes,
+  appendRecoveryCodesFromFile,
   getRecoveryCodeStats,
   maskRecoveryCode,
 } from '../../core/recovery-codes';
@@ -12,6 +13,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   TrashIcon,
+  UploadIcon,
 } from '../../shared/Icons';
 import { ModalDialog } from '../../shared/ModalDialog';
 
@@ -44,6 +46,9 @@ export function RecoveryCodesModal({
   const [addFeedback, setAddFeedback] = useState<string | null>(null);
   const [listFeedback, setListFeedback] = useState<string | null>(null);
   const [notesFeedback, setNotesFeedback] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setNotesDraft(account?.notes ?? '');
@@ -52,6 +57,7 @@ export function RecoveryCodesModal({
     setListFeedback(null);
     setNotesFeedback(null);
     setCopiedId(null);
+    setDragActive(false);
   }, [account?.id]);
 
   useEffect(() => {
@@ -172,6 +178,69 @@ export function RecoveryCodesModal({
       notes: trimmed || undefined,
     }));
     setNotesFeedback('Saved notes');
+  }
+
+  async function handleImportTxtFile(file: File): Promise<void> {
+    if (!account) return;
+    const isTxt =
+      file.name.toLowerCase().endsWith('.txt') ||
+      file.type === 'text/plain' ||
+      file.type === '';
+    if (!isTxt) {
+      setAddFeedback('Please select a .txt recovery codes file');
+      return;
+    }
+    if (file.size > 512 * 1024) {
+      setAddFeedback('File is too large for recovery codes (max 512 KB)');
+      return;
+    }
+
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      setAddFeedback(`Could not read ${file.name}`);
+      return;
+    }
+
+    let addedCount = 0;
+    let skippedDuplicates = 0;
+    await onUpdateAccount(account.id, (latest) => {
+      const result = appendRecoveryCodesFromFile(latest.recoveryCodes ?? [], text);
+      addedCount = result.addedCount;
+      skippedDuplicates = result.skippedDuplicates;
+      if (addedCount === 0) return latest;
+      return {
+        ...latest,
+        recoveryCodes: result.next,
+      };
+    });
+
+    if (addedCount === 0 && skippedDuplicates > 0) {
+      setAddFeedback(`All codes in ${file.name} already exist`);
+      return;
+    }
+    if (addedCount === 0) {
+      setAddFeedback(`No recovery codes found in ${file.name}`);
+      return;
+    }
+    setListFeedback(null);
+    setAddFeedback(
+      `Imported ${addedCount} code${addedCount === 1 ? '' : 's'} from ${file.name}${
+        skippedDuplicates > 0
+          ? ` (${skippedDuplicates} duplicate${skippedDuplicates === 1 ? '' : 's'} skipped)`
+          : ''
+      }`,
+    );
+  }
+
+  function handleDrop(e: DragEvent<HTMLDivElement>): void {
+    e.preventDefault();
+    setDragActive(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void handleImportTxtFile(file);
+    }
   }
 
   return (
@@ -328,13 +397,26 @@ export function RecoveryCodesModal({
             className="recovery-section-divider"
             onSubmit={(e) => void handleAddCodes(e)}
           >
-            <div className="field" style={{ marginBottom: 6 }}>
+            <div
+              className="field"
+              style={{ marginBottom: 6 }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setDragActive(false);
+                }
+              }}
+              onDrop={handleDrop}
+            >
               <label htmlFor="recovery-bulk-input">Add Recovery Codes</label>
               <textarea
                 id="recovery-bulk-input"
-                className="textarea"
+                className={`textarea${dragActive ? ' recovery-drop-active' : ''}`}
                 style={{ minHeight: 58 }}
-                placeholder="Paste recovery codes (one per line or comma-separated)"
+                placeholder="Paste recovery codes or drop a .txt file here"
                 value={bulkInput}
                 onChange={(e) => {
                   setBulkInput(e.target.value);
@@ -342,7 +424,7 @@ export function RecoveryCodesModal({
                 }}
               />
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="recovery-actions-row">
               <button
                 type="submit"
                 className="btn btn-primary"
@@ -351,6 +433,24 @@ export function RecoveryCodesModal({
               >
                 Add Codes
               </button>
+              <button
+                type="button"
+                className="btn recovery-mini-btn"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <UploadIcon size={12} /> Import .txt
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,text/plain"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleImportTxtFile(file);
+                  e.target.value = '';
+                }}
+              />
               {addFeedback && (
                 <span className="recovery-hint" role="status">
                   {addFeedback}

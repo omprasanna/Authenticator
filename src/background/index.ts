@@ -1,7 +1,10 @@
 import { extractHostname } from '../core/domain-match';
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
+import { resolveInstantAutofillAccount } from '../core/keyboard-nav';
+import { generateAccountCode } from '../core/otp';
 import { decodeQrFromDataUrl, parseScannedQrPayload } from '../core/qr-decode';
 import type { Account, BgMessage, BgResponse, CaptureRect } from '../core/types';
+import { autofillCodeInTab } from '../shared/autofill-client';
 import {
   ext,
   getActiveTab,
@@ -18,6 +21,7 @@ import {
   lockVault,
   mutateAccounts,
   scheduleAutoLock,
+  touchVaultActivity,
 } from '../shared/vault-store';
 
 const CONTEXT_MENU_SCAN_IMAGE = 'authenticator-scan-qr-image';
@@ -426,6 +430,65 @@ ext.contextMenus.onClicked.addListener((info, tab) => {
   }
 });
 
+async function handleInstantAutofillCommand(): Promise<void> {
+  const tab = await getActiveTab();
+  if (!tab?.id) return;
+
+  try {
+    const state = await loadVaultState();
+    const decision = resolveInstantAutofillAccount({
+      locked: state.locked,
+      accounts: state.accounts,
+      url: tab.url,
+    });
+
+    if (decision.status === 'unsupported_page') return;
+    if (decision.status === 'locked') {
+      await showPageToast(
+        tab.id,
+        'Authenticator is locked. Open the extension to unlock.',
+        'warning',
+      );
+      return;
+    }
+    if (decision.status === 'no_match') {
+      await showPageToast(
+        tab.id,
+        `No 2FA account matches ${decision.hostname}.`,
+        'warning',
+      );
+      return;
+    }
+    if (decision.status === 'multiple_matches') {
+      await showPageToast(
+        tab.id,
+        `${decision.accounts.length} accounts match ${decision.hostname}. Open Authenticator to choose one.`,
+        'warning',
+      );
+      return;
+    }
+
+    const { code } = await generateAccountCode(decision.account);
+    const result = await autofillCodeInTab(tab.id, code);
+    if (state.encrypted && !state.locked) {
+      await touchVaultActivity({ force: true });
+    }
+
+    if (result.filled) {
+      await showPageToast(tab.id, `Filled ${decision.account.issuer} code`, 'success');
+    } else {
+      await showPageToast(
+        tab.id,
+        `No 2FA input box found on ${decision.hostname}. Open Authenticator to copy.`,
+        'warning',
+      );
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Instant autofill failed';
+    await showPageToast(tab.id, msg, 'error');
+  }
+}
+
 ext.commands?.onCommand.addListener((command) => {
   if (command === 'scan-qr') {
     void (async () => {
@@ -442,6 +505,8 @@ ext.commands?.onCommand.addListener((command) => {
         console.error('Command scan-qr failed:', err);
       }
     })();
+  } else if (command === 'autofill-otp') {
+    void handleInstantAutofillCommand();
   }
 });
 

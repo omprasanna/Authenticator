@@ -37,6 +37,12 @@
         "default": "Alt+Shift+Q"
       },
       "description": "Scan a QR code on the current page"
+    },
+    "autofill-otp": {
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      },
+      "description": "Autofill 2FA code for the current website"
     }
   },
   "content_security_policy": {
