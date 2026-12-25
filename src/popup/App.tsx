@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_BACKUP_META, getBackupReminderState } from '../core/backup-reminder';
 import { extractHostname, getMatchingAccounts } from '../core/domain-match';
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { generateAccountCode, type GeneratedCodeInfo } from '../core/otp';
@@ -6,6 +7,7 @@ import { parseScannedQrPayload } from '../core/qr-decode';
 import {
   DEFAULT_SETTINGS,
   type Account,
+  type BackupMeta,
   type BgResponse,
   type PendingScan,
   type Settings,
@@ -34,6 +36,7 @@ import {
   removePendingScans,
   restoreTrashedAccount,
   saveSettings,
+  snoozeBackupReminder,
   touchVaultActivity,
   unlockVault,
 } from '../shared/vault-store';
@@ -51,6 +54,7 @@ export function App() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [trash, setTrash] = useState<TrashedAccount[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [backupMeta, setBackupMeta] = useState<BackupMeta>(DEFAULT_BACKUP_META);
   const [pendingScans, setPendingScans] = useState<PendingScan[]>([]);
 
   const [activeTabId, setActiveTabId] = useState<number | null>(null);
@@ -95,6 +99,7 @@ export function App() {
     setAccounts(state.accounts);
     setTrash(state.trash);
     setSettings(state.settings);
+    setBackupMeta(state.backupMeta);
     setPendingScans(state.pendingScans);
     if (state.pendingScans.length === 0) {
       try {
@@ -137,6 +142,7 @@ export function App() {
         if (
           'authenticator_vault_v1' in changes ||
           'authenticator_settings_v1' in changes ||
+          'authenticator_backup_meta_v1' in changes ||
           'authenticator_session_aes_jwk' in changes ||
           'authenticator_pending_scans' in changes
         ) {
@@ -257,8 +263,9 @@ export function App() {
 
   async function updateAccounts(
     updater: (latest: Account[]) => Account[],
+    options?: { markBackupDirty?: boolean },
   ): Promise<Account[]> {
-    const next = await mutateAccounts(updater);
+    const next = await mutateAccounts(updater, options);
     setAccounts(next);
     return next;
   }
@@ -294,7 +301,7 @@ export function App() {
     await updateAccounts((latest) => {
       const { merged, added } = mergeImportedAccounts(latest, incoming);
       addedCount = added.length;
-      return merged;
+      return added.length > 0 ? merged : latest;
     });
     const remaining = await removePendingScans(batch.map((scan) => scan.id));
     setPendingScans(remaining);
@@ -315,7 +322,7 @@ export function App() {
       const result = mergeImportedAccounts(latest, incoming);
       addedAccounts = result.added;
       skippedDuplicates = result.skippedDuplicates;
-      return result.merged;
+      return result.added.length > 0 ? result.merged : latest;
     });
     if (addedAccounts.length > 0) {
       flashStatus(
@@ -442,8 +449,9 @@ export function App() {
   }
 
   async function handleIncrementHotp(account: Account): Promise<void> {
-    await updateAccounts((latest) =>
-      latest.map((a) => (a.id === account.id ? { ...a, counter: a.counter + 1 } : a)),
+    await updateAccounts(
+      (latest) => latest.map((a) => (a.id === account.id ? { ...a, counter: a.counter + 1 } : a)),
+      { markBackupDirty: false },
     );
   }
 
@@ -458,9 +466,16 @@ export function App() {
     accountId: string,
     updater: (latest: Account) => Account,
   ): Promise<void> {
-    await updateAccounts((latest) =>
-      latest.map((a) => (a.id === accountId ? updater(a) : a)),
-    );
+    await updateAccounts((latest) => {
+      let changed = false;
+      const mapped = latest.map((a) => {
+        if (a.id !== accountId) return a;
+        const next = updater(a);
+        if (next !== a) changed = true;
+        return next;
+      });
+      return changed ? mapped : latest;
+    });
   }
 
   async function handleConfirmDelete(): Promise<void> {
@@ -493,19 +508,22 @@ export function App() {
     }
     setDragId(null);
     setDragOverId(null);
-    await updateAccounts((latest) => {
-      const list = [...latest].sort((a, b) => {
-        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-        return a.order - b.order;
-      });
-      const fromIdx = list.findIndex((a) => a.id === dragId);
-      const toIdx = list.findIndex((a) => a.id === targetId);
-      if (fromIdx === -1 || toIdx === -1) return latest;
+    await updateAccounts(
+      (latest) => {
+        const list = [...latest].sort((a, b) => {
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          return a.order - b.order;
+        });
+        const fromIdx = list.findIndex((a) => a.id === dragId);
+        const toIdx = list.findIndex((a) => a.id === targetId);
+        if (fromIdx === -1 || toIdx === -1) return latest;
 
-      const [moved] = list.splice(fromIdx, 1);
-      list.splice(toIdx, 0, moved);
-      return list.map((acc, idx) => ({ ...acc, order: idx }));
-    });
+        const [moved] = list.splice(fromIdx, 1);
+        list.splice(toIdx, 0, moved);
+        return list.map((acc, idx) => ({ ...acc, order: idx }));
+      },
+      { markBackupDirty: false },
+    );
   }
 
   function openOptionsPage(): void {
@@ -519,6 +537,30 @@ export function App() {
       openOptionsPage();
     }
   }
+
+  async function openBackupPage(): Promise<void> {
+    try {
+      await ext.tabs.create({ url: ext.runtime.getURL('options/index.html#backup') });
+    } catch {
+      openOptionsPage();
+    }
+  }
+
+  async function handleSnoozeBackupReminder(): Promise<void> {
+    const next = await snoozeBackupReminder();
+    setBackupMeta(next);
+    flashStatus('Backup reminder snoozed for 7 days');
+  }
+
+  const backupReminder = useMemo(
+    () =>
+      getBackupReminderState(
+        backupMeta,
+        accounts.length,
+        settings.backupRemindersEnabled,
+      ),
+    [backupMeta, accounts.length, settings.backupRemindersEnabled],
+  );
 
   const recoveryAccount = useMemo(
     () => accounts.find((a) => a.id === recoveryAccountId) ?? null,
@@ -661,7 +703,7 @@ export function App() {
             </div>
           )}
 
-          {pendingScans.length > 0 && (
+          {pendingScans.length > 0 ? (
             <div className="banner banner-warning">
               <span className="banner-text">
                 {pendingScans.length} scanned QR {pendingScans.length === 1 ? 'code' : 'codes'} ready
@@ -683,16 +725,44 @@ export function App() {
                 Dismiss
               </button>
             </div>
-          )}
-
-          {!encrypted && accounts.length >= 2 && (
+          ) : backupReminder.shouldShowBanner ? (
+            (() => {
+              const displayChanges = Math.max(1, backupReminder.changesSinceBackup);
+              return (
+                <div className="banner banner-warning">
+                  <span className="banner-text">
+                    {backupReminder.reason === 'never_backed_up'
+                      ? `Back up your ${accounts.length === 1 ? 'account' : `${accounts.length} accounts`} to avoid lockout`
+                      : `${displayChanges} vault ${displayChanges === 1 ? 'change' : 'changes'} since last backup`}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ padding: '4px 8px', fontSize: 11 }}
+                    onClick={() => void openBackupPage()}
+                  >
+                    Back up
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '4px 8px', fontSize: 11 }}
+                    title="Snooze reminder for 7 days"
+                    onClick={() => void handleSnoozeBackupReminder()}
+                  >
+                    Later
+                  </button>
+                </div>
+              );
+            })()
+          ) : !encrypted && accounts.length >= 2 ? (
             <div className="banner">
               <span className="banner-text">Protect your 2FA secrets with a master passphrase</span>
               <button type="button" className="footer-link" onClick={openOptionsPage}>
                 Enable
               </button>
             </div>
-          )}
+          ) : null}
 
           <main className="account-scroll">
             {accounts.length === 0 ? (

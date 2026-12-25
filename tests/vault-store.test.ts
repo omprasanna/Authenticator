@@ -247,6 +247,7 @@ describe('settings persistence', () => {
       showNextCode: false,
       privacyMode: false,
       clipboardClearSeconds: 0,
+      backupRemindersEnabled: true,
     });
   });
 
@@ -262,6 +263,7 @@ describe('settings persistence', () => {
       showNextCode: true,
       privacyMode: true,
       clipboardClearSeconds: -1,
+      backupRemindersEnabled: true,
     });
 
     const updatedFixed = await saveSettings({ clipboardClearSeconds: 30 });
@@ -388,5 +390,100 @@ describe('trash bin & soft delete', () => {
     expect(unlockedState.locked).toBe(false);
     expect(unlockedState.accounts.map((a) => a.id)).toEqual(['keep']);
     expect(unlockedState.trash.map((t) => t.account.id)).toEqual(['trashed']);
+  });
+});
+
+describe('backup reminder tracking', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    local.store.clear();
+    session.store.clear();
+
+    vi.stubGlobal('chrome', {
+      storage: {
+        local,
+        session,
+      },
+      alarms: {
+        create: vi.fn(async () => {}),
+        clear: vi.fn(async () => true),
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('tracks vault edits, skips non-dirty mutations, records backups, snoozes, and resets on wipe', async () => {
+    const { BACKUP_SNOOZE_MS } = await import('../src/core/backup-reminder');
+    const {
+      getBackupMeta,
+      moveAccountToTrash,
+      mutateAccounts,
+      recordVaultBackup,
+      restoreTrashedAccount,
+      snoozeBackupReminder,
+      wipeVault,
+    } = await import('../src/shared/vault-store');
+
+    await mutateAccounts(() => [makeAccount('a')]);
+    let meta = await getBackupMeta();
+    expect(meta.changesSinceBackup).toBe(1);
+    expect(meta.lastModifiedAt).not.toBeNull();
+    expect(meta.lastBackupAt).toBeNull();
+
+    // Non-dirty mutation (HOTP increment / reorder) should not bump counter
+    await mutateAccounts((latest) => latest, { markBackupDirty: false });
+    meta = await getBackupMeta();
+    expect(meta.changesSinceBackup).toBe(1);
+
+    // No-op mutation (returning latest unchanged) should not bump counter even with default options
+    await mutateAccounts((latest) => latest);
+    meta = await getBackupMeta();
+    expect(meta.changesSinceBackup).toBe(1);
+
+    const snoozeAt = Date.now();
+    await snoozeBackupReminder(snoozeAt);
+    meta = await getBackupMeta();
+    expect(meta.snoozedUntil).toBe(snoozeAt + BACKUP_SNOOZE_MS);
+
+    const backupAt = snoozeAt + 1_000;
+    await recordVaultBackup(backupAt);
+    meta = await getBackupMeta();
+    expect(meta).toMatchObject({
+      lastBackupAt: backupAt,
+      changesSinceBackup: 0,
+      snoozedUntil: null,
+    });
+
+    // Clock skew: recording a backup earlier than lastModifiedAt clamps lastModifiedAt so reminder clears
+    const { getBackupReminderState } = await import('../src/core/backup-reminder');
+    local.store.set('authenticator_backup_meta_v1', {
+      lastBackupAt: null,
+      lastModifiedAt: backupAt + 60_000,
+      changesSinceBackup: 2,
+      snoozedUntil: null,
+    });
+    const clamped = await recordVaultBackup(backupAt);
+    expect(clamped.lastModifiedAt).toBe(backupAt);
+    expect(getBackupReminderState(clamped, 1, true, backupAt).needsBackup).toBe(false);
+
+    await moveAccountToTrash('a', backupAt + 2_000);
+    meta = await getBackupMeta();
+    expect(meta.changesSinceBackup).toBe(1);
+
+    await restoreTrashedAccount('a', backupAt + 3_000);
+    meta = await getBackupMeta();
+    expect(meta.changesSinceBackup).toBe(2);
+
+    await wipeVault();
+    meta = await getBackupMeta();
+    expect(meta).toEqual({
+      lastBackupAt: null,
+      lastModifiedAt: null,
+      changesSinceBackup: 0,
+      snoozedUntil: null,
+    });
   });
 });

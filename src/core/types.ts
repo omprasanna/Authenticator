@@ -46,6 +46,8 @@ export interface Settings {
   privacyMode: boolean;
   /** Auto-clear clipboard after N seconds (0 = disabled, -1 = when TOTP code expires) */
   clipboardClearSeconds: number;
+  /** Show a subtle reminder banner when accounts change since the last backup */
+  backupRemindersEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -54,7 +56,19 @@ export const DEFAULT_SETTINGS: Settings = {
   showNextCode: true,
   privacyMode: false,
   clipboardClearSeconds: 0,
+  backupRemindersEnabled: true,
 };
+
+export interface BackupMeta {
+  /** Timestamp (ms) of the last full backup export */
+  lastBackupAt: number | null;
+  /** Timestamp (ms) when accounts were last added, edited, or deleted */
+  lastModifiedAt: number | null;
+  /** Number of qualifying vault edits since lastBackupAt */
+  changesSinceBackup: number;
+  /** Optional timestamp (ms) until which the popup reminder banner is snoozed */
+  snoozedUntil: number | null;
+}
 
 export interface TrashedAccount {
   account: Account;

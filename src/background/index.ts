@@ -216,7 +216,7 @@ async function saveDecodedPayload(
     const result = mergeImportedAccounts(latest, incoming);
     added = result.added;
     skipped = result.skipped;
-    return result.merged;
+    return result.added.length > 0 ? result.merged : latest;
   });
 
   if (added.length === 0 && skipped.length > 0) {

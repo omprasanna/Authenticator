@@ -1,3 +1,4 @@
+import { BACKUP_SNOOZE_MS, DEFAULT_BACKUP_META } from '../core/backup-reminder';
 import {
   decryptVaultWithKey,
   decryptVaultWithPassphrase,
@@ -15,6 +16,7 @@ import {
 import {
   DEFAULT_SETTINGS,
   type Account,
+  type BackupMeta,
   type EncryptedVaultEnvelope,
   type PendingScan,
   type PlainVaultEnvelope,
@@ -34,12 +36,14 @@ import {
 
 const VAULT_KEY = 'authenticator_vault_v1';
 const SETTINGS_KEY = 'authenticator_settings_v1';
+const BACKUP_META_KEY = 'authenticator_backup_meta_v1';
 const SESSION_AES_JWK_KEY = 'authenticator_session_aes_jwk';
 const SESSION_PENDING_SCANS_KEY = 'authenticator_pending_scans';
 export const AUTOLOCK_ALARM_NAME = 'authenticator_autolock';
 
 const VAULT_WRITE_LOCK_NAME = 'authenticator-vault-write';
 const PENDING_SCANS_LOCK_NAME = 'authenticator-pending-scans';
+const BACKUP_META_LOCK_NAME = 'authenticator-backup-meta';
 
 interface LockManagerLike {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;
@@ -91,7 +95,58 @@ export interface VaultState {
   accounts: Account[];
   trash: TrashedAccount[];
   settings: Settings;
+  backupMeta: BackupMeta;
   pendingScans: PendingScan[];
+}
+
+export async function getBackupMeta(): Promise<BackupMeta> {
+  const data = await storageLocalGet<Record<string, unknown>>([BACKUP_META_KEY]);
+  const raw = data[BACKUP_META_KEY] as Partial<BackupMeta> | undefined;
+  return {
+    ...DEFAULT_BACKUP_META,
+    ...(raw ?? {}),
+  };
+}
+
+export async function markVaultModified(now = Date.now()): Promise<BackupMeta> {
+  return withStorageLock(BACKUP_META_LOCK_NAME, async () => {
+    const current = await getBackupMeta();
+    const next: BackupMeta = {
+      ...current,
+      lastModifiedAt: now,
+      changesSinceBackup: Math.max(0, current.changesSinceBackup) + 1,
+    };
+    await storageLocalSet({ [BACKUP_META_KEY]: next });
+    return next;
+  });
+}
+
+export async function recordVaultBackup(now = Date.now()): Promise<BackupMeta> {
+  return withStorageLock(BACKUP_META_LOCK_NAME, async () => {
+    const current = await getBackupMeta();
+    const next: BackupMeta = {
+      ...current,
+      lastBackupAt: now,
+      lastModifiedAt:
+        current.lastModifiedAt !== null ? Math.min(current.lastModifiedAt, now) : null,
+      changesSinceBackup: 0,
+      snoozedUntil: null,
+    };
+    await storageLocalSet({ [BACKUP_META_KEY]: next });
+    return next;
+  });
+}
+
+export async function snoozeBackupReminder(now = Date.now()): Promise<BackupMeta> {
+  return withStorageLock(BACKUP_META_LOCK_NAME, async () => {
+    const current = await getBackupMeta();
+    const next: BackupMeta = {
+      ...current,
+      snoozedUntil: now + BACKUP_SNOOZE_MS,
+    };
+    await storageLocalSet({ [BACKUP_META_KEY]: next });
+    return next;
+  });
 }
 
 function buildPayload(
@@ -270,9 +325,10 @@ export async function clearPendingScans(): Promise<void> {
  * Loads full VaultState (checking encryption & session unlock status).
  */
 export async function loadVaultState(): Promise<VaultState> {
-  const [vault, settings, pendingScans] = await Promise.all([
+  const [vault, settings, backupMeta, pendingScans] = await Promise.all([
     getStoredVault(),
     getSettings(),
+    getBackupMeta(),
     getPendingScans(),
   ]);
 
@@ -297,6 +353,7 @@ export async function loadVaultState(): Promise<VaultState> {
       accounts,
       trash: active,
       settings,
+      backupMeta,
       pendingScans,
     };
   }
@@ -309,6 +366,7 @@ export async function loadVaultState(): Promise<VaultState> {
       accounts: [],
       trash: [],
       settings,
+      backupMeta,
       pendingScans,
     };
   }
@@ -336,6 +394,7 @@ export async function loadVaultState(): Promise<VaultState> {
       accounts,
       trash: active,
       settings,
+      backupMeta,
       pendingScans,
     };
   } catch {
@@ -346,6 +405,7 @@ export async function loadVaultState(): Promise<VaultState> {
       accounts: [],
       trash: [],
       settings,
+      backupMeta,
       pendingScans,
     };
   }
@@ -437,13 +497,21 @@ async function writePayload(
  */
 export async function mutateAccounts(
   updater: (accounts: Account[]) => Account[] | Promise<Account[]>,
+  options?: { markBackupDirty?: boolean },
 ): Promise<Account[]> {
-  return withVaultWriteLock(async () => {
+  const { accounts: next, changed } = await withVaultWriteLock(async () => {
     const { vault, accounts, trash } = await readPayloadForWrite();
-    const next = await updater(accounts);
-    await writePayload(vault, next, trash);
-    return next;
+    const updated = await updater(accounts);
+    if (updated === accounts) {
+      return { accounts, changed: false };
+    }
+    await writePayload(vault, updated, trash);
+    return { accounts: updated, changed: true };
   });
+  if (changed && options?.markBackupDirty !== false) {
+    await markVaultModified();
+  }
+  return next;
 }
 
 /**
@@ -453,12 +521,16 @@ export async function moveAccountToTrash(
   accountId: string,
   now = Date.now(),
 ): Promise<{ accounts: Account[]; trash: TrashedAccount[]; removed: Account | null }> {
-  return withVaultWriteLock(async () => {
+  const outcome = await withVaultWriteLock(async () => {
     const { vault, accounts, trash } = await readPayloadForWrite();
     const result = softDeleteAccountFromVault(accounts, trash, accountId, now);
     const activeTrash = await writePayload(vault, result.accounts, result.trash, now);
     return { accounts: result.accounts, trash: activeTrash, removed: result.removed };
   });
+  if (outcome.removed !== null) {
+    await markVaultModified(now);
+  }
+  return outcome;
 }
 
 /**
@@ -468,12 +540,16 @@ export async function restoreTrashedAccount(
   accountId: string,
   now = Date.now(),
 ): Promise<{ accounts: Account[]; trash: TrashedAccount[]; restored: Account | null }> {
-  return withVaultWriteLock(async () => {
+  const outcome = await withVaultWriteLock(async () => {
     const { vault, accounts, trash } = await readPayloadForWrite();
     const result = restoreAccountFromTrash(accounts, trash, accountId, now);
     const activeTrash = await writePayload(vault, result.accounts, result.trash, now);
     return { accounts: result.accounts, trash: activeTrash, restored: result.restored };
   });
+  if (outcome.restored !== null) {
+    await markVaultModified(now);
+  }
+  return outcome;
 }
 
 /**
@@ -567,7 +643,9 @@ export async function wipeVault(): Promise<void> {
       encrypted: false,
       payload: { version: 1, accounts: [] },
     };
-    await storageLocalSet({ [VAULT_KEY]: empty });
+    await withStorageLock(BACKUP_META_LOCK_NAME, async () => {
+      await storageLocalSet({ [VAULT_KEY]: empty, [BACKUP_META_KEY]: DEFAULT_BACKUP_META });
+    });
     await clearPendingScans();
     await lockVault();
   });

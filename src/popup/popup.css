@@ -166,6 +166,11 @@ body {
   flex: 1;
 }
 
+.banner .btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 /* Scrollable list */
 .account-scroll {
   flex: 1;

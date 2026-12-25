@@ -1,5 +1,10 @@
 import QRCode from 'qrcode';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  DEFAULT_BACKUP_META,
+  formatBackupAge,
+  getBackupReminderState,
+} from '../core/backup-reminder';
 import { createBackupFile } from '../core/crypto';
 import {
   buildGoogleMigrationUri,
@@ -17,6 +22,7 @@ import { getDaysRemainingInTrash } from '../core/trash';
 import {
   DEFAULT_SETTINGS,
   type Account,
+  type BackupMeta,
   type Settings,
   type ThemePreference,
   type TrashedAccount,
@@ -43,6 +49,7 @@ import {
   lockVault,
   moveAccountToTrash,
   mutateAccounts,
+  recordVaultBackup,
   restoreTrashedAccount,
   saveSettings,
   touchVaultActivity,
@@ -51,6 +58,12 @@ import {
 } from '../shared/vault-store';
 
 type Section = 'security' | 'backup' | 'appearance' | 'accounts' | 'trash';
+
+function sectionFromHash(hash: string): Section {
+  if (hash === '#trash') return 'trash';
+  if (hash === '#backup') return 'backup';
+  return 'security';
+}
 
 function downloadTextFile(filename: string, content: string, mime = 'application/json'): void {
   const blob = new Blob([content], { type: mime });
@@ -64,13 +77,14 @@ function downloadTextFile(filename: string, content: string, mime = 'application
 
 export function OptionsApp() {
   const [section, setSection] = useState<Section>(() =>
-    window.location.hash === '#trash' ? 'trash' : 'security',
+    sectionFromHash(window.location.hash),
   );
   const [loading, setLoading] = useState(true);
   const [encrypted, setEncrypted] = useState(false);
   const [locked, setLocked] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [trash, setTrash] = useState<TrashedAccount[]>([]);
+  const [backupMeta, setBackupMeta] = useState<BackupMeta>(DEFAULT_BACKUP_META);
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [systemDark, setSystemDark] = useState(
@@ -109,6 +123,7 @@ export function OptionsApp() {
     setAccounts(state.accounts);
     setTrash(state.trash);
     setSettings(state.settings);
+    setBackupMeta(state.backupMeta);
     applyTheme(state.settings.theme);
     setLoading(false);
   }, []);
@@ -128,8 +143,8 @@ export function OptionsApp() {
     mq.addEventListener('change', onChange);
 
     const onHashChange = () => {
-      if (window.location.hash === '#trash') {
-        setSection('trash');
+      if (window.location.hash === '#trash' || window.location.hash === '#backup') {
+        setSection(sectionFromHash(window.location.hash));
       }
     };
     window.addEventListener('hashchange', onHashChange);
@@ -142,6 +157,7 @@ export function OptionsApp() {
         if (
           'authenticator_vault_v1' in changes ||
           'authenticator_settings_v1' in changes ||
+          'authenticator_backup_meta_v1' in changes ||
           'authenticator_session_aes_jwk' in changes
         ) {
           void refresh();
@@ -253,14 +269,18 @@ export function OptionsApp() {
       `authenticator-backup-${stamp}.authbackup.json`,
       JSON.stringify(backup, null, 2),
     );
+    const meta = await recordVaultBackup();
+    setBackupMeta(meta);
     setExportPass('');
     setNotice({ type: 'success', text: `Exported ${accounts.length} account(s) to encrypted backup.` });
   }
 
-  function handleExportPlaintextUris(): void {
+  async function handleExportPlaintextUris(): Promise<void> {
     const content = exportPlaintextUris(accounts);
     const stamp = new Date().toISOString().slice(0, 10);
     downloadTextFile(`authenticator-uris-${stamp}.txt`, content, 'text/plain');
+    const meta = await recordVaultBackup();
+    setBackupMeta(meta);
     setNotice({
       type: 'warning',
       text: 'Exported unencrypted otpauth:// URIs. Store this file securely and delete it when done.',
@@ -332,7 +352,7 @@ export function OptionsApp() {
         const result = mergeImportedAccounts(latest, incoming);
         addedCount = result.added.length;
         skippedDuplicates = result.skippedDuplicates;
-        return result.merged;
+        return result.added.length > 0 ? result.merged : latest;
       });
       setAccounts(merged);
       setImportText('');
@@ -369,7 +389,7 @@ export function OptionsApp() {
         const result = mergeImportedAccounts(latest, incoming);
         addedCount = result.added.length;
         skippedDuplicates = result.skippedDuplicates;
-        return result.merged;
+        return result.added.length > 0 ? result.merged : latest;
       });
       setAccounts(merged);
       setNotice({
@@ -430,6 +450,7 @@ export function OptionsApp() {
     await wipeVault();
     setAccounts([]);
     setTrash([]);
+    setBackupMeta(DEFAULT_BACKUP_META);
     setEncrypted(false);
     setLocked(false);
     setWipeConfirm('');
@@ -733,13 +754,45 @@ export function OptionsApp() {
               </>
             )}
 
-            {section === 'backup' && (
+            {section === 'backup' && (() => {
+              const backupReminder = getBackupReminderState(
+                backupMeta,
+                accounts.length,
+                settings.backupRemindersEnabled,
+              );
+              const displayChanges = Math.max(1, backupReminder.changesSinceBackup);
+              return (
               <>
                 <div className="card">
                   <h2>Export Vault</h2>
                   <p className="card-desc">
                     Create an encrypted backup file (recommended) or export directly to Google Authenticator via QR code.
                   </p>
+
+                  <div className="backup-status-row">
+                    {accounts.length === 0 ? (
+                      <span>No accounts to back up yet.</span>
+                    ) : backupReminder.reason === 'never_backed_up' ? (
+                      <>
+                        <span className="badge-pill warning">Never backed up</span>
+                        <span>Export an encrypted backup to protect against device loss.</span>
+                      </>
+                    ) : backupReminder.reason === 'changes_since_backup' ? (
+                      <>
+                        <span className="badge-pill warning">
+                          Last backup {formatBackupAge(backupMeta.lastBackupAt)}
+                        </span>
+                        <span>
+                          {displayChanges}{' '}
+                          {displayChanges === 1 ? 'change' : 'changes'} since last export.
+                        </span>
+                      </>
+                    ) : (
+                      <span className="badge-pill encrypted">
+                        Up to date · Last backed up {formatBackupAge(backupMeta.lastBackupAt)}
+                      </span>
+                    )}
+                  </div>
 
                   <div className="field" style={{ maxWidth: 380 }}>
                     <label htmlFor="export-pass">Backup Password (AES-256-GCM)</label>
@@ -776,7 +829,7 @@ export function OptionsApp() {
                       type="button"
                       className="btn"
                       disabled={accounts.length === 0}
-                      onClick={handleExportPlaintextUris}
+                      onClick={() => void handleExportPlaintextUris()}
                     >
                       Export Plaintext otpauth:// (.txt)
                     </button>
@@ -797,6 +850,23 @@ export function OptionsApp() {
                       </button>
                     </div>
                   )}
+
+                  <div className="toggle-row" style={{ marginTop: 16 }}>
+                    <div>
+                      <label htmlFor="backup-reminders-toggle">Backup Reminder Nudges</label>
+                      <small>
+                        Show a snoozable reminder in the popup when accounts are added or edited since your last backup.
+                      </small>
+                    </div>
+                    <input
+                      id="backup-reminders-toggle"
+                      type="checkbox"
+                      checked={settings.backupRemindersEnabled}
+                      onChange={(e) =>
+                        void handleUpdateSettings({ backupRemindersEnabled: e.target.checked })
+                      }
+                    />
+                  </div>
                 </div>
 
                 <div className="card">
@@ -875,7 +945,8 @@ export function OptionsApp() {
                   </button>
                 </div>
               </>
-            )}
+              );
+            })()}
 
             {section === 'appearance' && (
               <div className="card">
