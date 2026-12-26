@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { formatMaskedOtpDisplay, formatOtpDisplay, type GeneratedCodeInfo } from '../../core/otp';
 import { getRecoveryCodeStats } from '../../core/recovery-codes';
-import type { Account } from '../../core/types';
+import type { Account, LanguagePreference } from '../../core/types';
 import { AccountAvatar } from '../../shared/AccountAvatar';
+import { t } from '../../shared/i18n';
 import {
   BoltIcon,
   CheckIcon,
@@ -29,6 +30,7 @@ interface AccountRowProps {
   privacyMode?: boolean;
   revealed?: boolean;
   compact?: boolean;
+  language?: LanguagePreference;
   canAutofill: boolean;
   draggable?: boolean;
   isDragging?: boolean;
@@ -60,6 +62,7 @@ export function AccountRow({
   privacyMode = false,
   revealed = false,
   compact = false,
+  language = 'auto',
   canAutofill,
   draggable = false,
   isDragging = false,
@@ -127,8 +130,8 @@ export function AccountRow({
       <button
         type="button"
         className="btn-icon"
-        title={account.pinned ? 'Unpin account' : 'Pin account'}
-        aria-label={account.pinned ? 'Unpin account' : 'Pin account'}
+        title={t(account.pinned ? 'unpinAccount' : 'pinAccount', undefined, language)}
+        aria-label={t(account.pinned ? 'unpinAccount' : 'pinAccount', undefined, language)}
         onClick={() => onTogglePin(account)}
         style={account.pinned ? { color: 'var(--accent)' } : undefined}
       >
@@ -150,8 +153,8 @@ export function AccountRow({
       <button
         type="button"
         className="btn-icon"
-        title="Show QR code"
-        aria-label="Show QR code"
+        title={t('showQr', undefined, language)}
+        aria-label={t('showQr', undefined, language)}
         onClick={() => {
           setActionsOpen(false);
           onShowQr(account);
@@ -162,8 +165,8 @@ export function AccountRow({
       <button
         type="button"
         className="btn-icon"
-        title="Edit account"
-        aria-label="Edit account"
+        title={t('editAccount', undefined, language)}
+        aria-label={t('editAccount', undefined, language)}
         onClick={() => {
           setActionsOpen(false);
           onEdit(account);
@@ -174,8 +177,8 @@ export function AccountRow({
       <button
         type="button"
         className="btn-icon"
-        title="Delete account"
-        aria-label="Delete account"
+        title={t('deleteAccount', undefined, language)}
+        aria-label={t('deleteAccount', undefined, language)}
         onClick={() => {
           setActionsOpen(false);
           onDelete(account);
@@ -254,7 +257,7 @@ export function AccountRow({
               >
                 {copied ? (
                   <span className="copied-pill compact-copied">
-                    <CheckIcon size={11} /> Copied
+                    <CheckIcon size={11} /> {t('copiedLabel', undefined, language)}
                   </span>
                 ) : (
                   <span
@@ -334,12 +337,8 @@ export function AccountRow({
               <button
                 type="button"
                 className={`btn-icon compact-icon-btn${actionsOpen ? ' active' : ''}`}
-                title={actionsOpen ? 'Hide actions' : 'Account actions'}
-                aria-label={
-                  actionsOpen
-                    ? `Hide ${account.issuer} actions`
-                    : `More actions for ${account.issuer}`
-                }
+                title={t(actionsOpen ? 'hideActions' : 'accountActions', undefined, language)}
+                aria-label={t(actionsOpen ? 'hideActions' : 'accountActions', undefined, language)}
                 aria-expanded={actionsOpen}
                 onClick={() => setActionsOpen((prev) => !prev)}
               >
@@ -368,7 +367,7 @@ export function AccountRow({
                   </span>
                 )}
                 {showNextCode && isUrgent && displayNextCode && (
-                  <span className="next-code-hint">Next {displayNextCode}</span>
+                  <span className="next-code-hint">{t('nextCodeLabel', displayNextCode, language)}</span>
                 )}
               </div>
               <div className="row-tools compact-drawer-tools">{toolButtons}</div>
@@ -434,11 +433,11 @@ export function AccountRow({
               </span>
               {copied ? (
                 <span className="copied-pill">
-                  <CheckIcon size={12} /> Copied
+                  <CheckIcon size={12} /> {t('copiedLabel', undefined, language)}
                 </span>
               ) : showNextCode && isUrgent && displayNextCode ? (
                 <span className="next-code-hint">
-                  Next {displayNextCode}
+                  {t('nextCodeLabel', displayNextCode, language)}
                 </span>
               ) : null}
             </button>
@@ -469,7 +468,7 @@ export function AccountRow({
                   onClick={() => onAutofill(account, code)}
                 >
                   <BoltIcon size={11} />
-                  Fill
+                  {t('fillBtn', undefined, language)}
                 </button>
               )}
 

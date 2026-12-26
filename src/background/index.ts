@@ -15,6 +15,7 @@ import {
   storageSessionSet,
 } from '../shared/browser';
 import { writeDomClipboard } from '../shared/clipboard';
+import { t } from '../shared/i18n';
 import {
   AUTOLOCK_ALARM_NAME,
   addPendingScan,
@@ -422,27 +423,35 @@ async function handleContextMenuScanImage(
   }
 }
 
-async function registerContextMenus(): Promise<void> {
-  try {
-    await ext.contextMenus.removeAll();
-    ext.contextMenus.create({
-      id: CONTEXT_MENU_SCAN_IMAGE,
-      title: 'Scan QR code with Authenticator',
-      contexts: ['image'],
-    });
-    ext.contextMenus.create({
-      id: CONTEXT_MENU_FILL_OTP,
-      title: 'Fill 2FA code',
-      contexts: ['editable'],
-    });
-    ext.contextMenus.create({
-      id: CONTEXT_MENU_COPY_OTP,
-      title: 'Copy 2FA code',
-      contexts: ['editable'],
-    });
-  } catch (err) {
-    console.warn('Context menu setup warning:', err);
-  }
+let contextMenuQueue: Promise<void> = Promise.resolve();
+
+function registerContextMenus(): Promise<void> {
+  const run = async () => {
+    try {
+      const settings = await getSettings();
+      const lang = settings.language;
+      await ext.contextMenus.removeAll();
+      ext.contextMenus.create({
+        id: CONTEXT_MENU_SCAN_IMAGE,
+        title: t('menuScanQrImage', undefined, lang),
+        contexts: ['image'],
+      });
+      ext.contextMenus.create({
+        id: CONTEXT_MENU_FILL_OTP,
+        title: t('menuFillOtp', undefined, lang),
+        contexts: ['editable'],
+      });
+      ext.contextMenus.create({
+        id: CONTEXT_MENU_COPY_OTP,
+        title: t('menuCopyOtp', undefined, lang),
+        contexts: ['editable'],
+      });
+    } catch (err) {
+      console.warn('Context menu setup warning:', err);
+    }
+  };
+  contextMenuQueue = contextMenuQueue.then(run, run);
+  return contextMenuQueue;
 }
 
 ext.runtime.onInstalled.addListener(() => {
@@ -626,7 +635,17 @@ ext.alarms.onAlarm.addListener((alarm) => {
 });
 
 ext.storage.onChanged?.addListener((changes, areaName) => {
-  if (areaName === 'sync' && Object.keys(changes).some(isSyncStorageKey)) {
+  if (areaName === 'local' && 'authenticator_settings_v1' in changes) {
+    const prevLang = (
+      changes.authenticator_settings_v1.oldValue as { language?: unknown } | undefined
+    )?.language;
+    const nextLang = (
+      changes.authenticator_settings_v1.newValue as { language?: unknown } | undefined
+    )?.language;
+    if (prevLang !== nextLang) {
+      void registerContextMenus();
+    }
+  } else if (areaName === 'sync' && Object.keys(changes).some(isSyncStorageKey)) {
     void (async () => {
       try {
         const settings = await getSettings();

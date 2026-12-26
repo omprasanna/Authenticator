@@ -235,11 +235,13 @@ describe('settings persistence', () => {
     expect(emptyDefaults.clipboardClearSeconds).toBe(0);
     expect(emptyDefaults.compactMode).toBe(false);
     expect(emptyDefaults.timeOffsetSeconds).toBe(0);
+    expect(emptyDefaults.language).toBe('auto');
 
     local.store.set('authenticator_settings_v1', {
       theme: 'dark',
       autoLockMinutes: 30,
       showNextCode: false,
+      language: 'invalid-lang',
     });
 
     const migrated = await getSettings();
@@ -253,6 +255,7 @@ describe('settings persistence', () => {
       syncEnabled: false,
       compactMode: false,
       timeOffsetSeconds: 0,
+      language: 'auto',
     });
   });
 
@@ -265,6 +268,7 @@ describe('settings persistence', () => {
       clipboardClearSeconds: -1,
       compactMode: true,
       timeOffsetSeconds: 15,
+      language: 'es',
     });
 
     expect(updated).toEqual({
@@ -277,6 +281,7 @@ describe('settings persistence', () => {
       syncEnabled: false,
       compactMode: true,
       timeOffsetSeconds: 15,
+      language: 'es',
     });
 
     const updatedFixed = await saveSettings({ clipboardClearSeconds: 30, timeOffsetSeconds: 999 });
@@ -288,6 +293,7 @@ describe('settings persistence', () => {
     expect(reloaded.clipboardClearSeconds).toBe(30);
     expect(reloaded.compactMode).toBe(true);
     expect(reloaded.timeOffsetSeconds).toBe(300);
+    expect(reloaded.language).toBe('es');
     expect(reloaded.theme).toBe('light');
     expect(reloaded.autoLockMinutes).toBe(5);
   });

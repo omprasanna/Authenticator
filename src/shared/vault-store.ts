@@ -1,4 +1,5 @@
 import { BACKUP_SNOOZE_MS, DEFAULT_BACKUP_META } from '../core/backup-reminder';
+import { normalizeLanguagePreference } from '../core/i18n';
 import {
   DEFAULT_SYNC_STATUS,
   SYNC_META_KEY,
@@ -195,6 +196,7 @@ export async function getSettings(): Promise<Settings> {
     timeOffsetSeconds: clampTimeOffsetSeconds(
       raw?.timeOffsetSeconds ?? DEFAULT_SETTINGS.timeOffsetSeconds,
     ),
+    language: normalizeLanguagePreference(raw?.language ?? DEFAULT_SETTINGS.language),
   };
 }
 
@@ -206,6 +208,7 @@ export async function saveSettings(partial: Partial<Settings>): Promise<Settings
     timeOffsetSeconds: clampTimeOffsetSeconds(
       partial.timeOffsetSeconds ?? current.timeOffsetSeconds,
     ),
+    language: normalizeLanguagePreference(partial.language ?? current.language),
   };
   await storageLocalSet({ [SETTINGS_KEY]: next });
   await scheduleAutoLock(next.autoLockMinutes);

@@ -52,10 +52,12 @@ import {
   clampTimeOffsetSeconds,
   formatTimeOffset,
 } from '../core/vault-health';
+import { LANGUAGE_OPTIONS, type MessageKey } from '../core/i18n';
 import {
   DEFAULT_SETTINGS,
   type Account,
   type BackupMeta,
+  type LanguagePreference,
   type Settings,
   type SyncEnvelopeMeta,
   type SyncStatus,
@@ -65,6 +67,7 @@ import {
 import { AccountAvatar } from '../shared/AccountAvatar';
 import { ext, sendRuntimeMessage } from '../shared/browser';
 import { clearFaviconCache, loadFaviconCache } from '../shared/favicon-store';
+import { applyDocumentLanguage, t } from '../shared/i18n';
 import {
   HeartPulseIcon,
   LockIcon,
@@ -210,6 +213,7 @@ export function OptionsApp() {
     setRemoteSync(remote);
     setFaviconCache(cache);
     applyTheme(state.settings.theme);
+    applyDocumentLanguage(state.settings.language, 'optionsTitle');
     setLoading(false);
   }, []);
 
@@ -476,6 +480,9 @@ export function OptionsApp() {
     setSettings(updated);
     if (partial.theme) {
       applyTheme(partial.theme);
+    }
+    if (partial.language) {
+      applyDocumentLanguage(partial.language, 'optionsTitle');
     }
   }
 
@@ -967,6 +974,12 @@ export function OptionsApp() {
     setNotice({ type: 'warning', text: 'Vault wiped cleanly.' });
   }
 
+  const tr = useCallback(
+    (key: MessageKey, subs?: string | number | Array<string | number>) =>
+      t(key, subs, settings.language),
+    [settings.language],
+  );
+
   if (loading) {
     return (
       <div className="options-shell">
@@ -983,14 +996,18 @@ export function OptionsApp() {
             <ShieldIcon size={20} />
           </div>
           <div>
-            <h1>Authenticator — Vault & Settings</h1>
-            <p>100% local, open-source 2FA manager · Zero cloud tracking</p>
+            <h1>{tr('optionsTitle')}</h1>
+            <p>{tr('optionsSubtitle')}</p>
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span className={`badge-pill${encrypted ? ' encrypted' : ''}`}>
-            {encrypted ? (locked ? '🔒 Encrypted (Locked)' : '🔓 Encrypted (Unlocked)') : 'Local Unencrypted'}
+            {encrypted
+              ? locked
+                ? tr('badgeLocked')
+                : tr('badgeUnlocked')
+              : tr('badgeLocal')}
           </span>
           {encrypted && !locked && (
             <button
@@ -1016,7 +1033,7 @@ export function OptionsApp() {
                 setNotice(null);
               }}
             >
-              <LockIcon size={14} /> Lock Vault
+              <LockIcon size={14} /> {tr('lockVault')}
             </button>
           )}
         </div>
@@ -1042,17 +1059,18 @@ export function OptionsApp() {
 
       {locked ? (
         <div className="card" style={{ maxWidth: 420, margin: '40px auto' }}>
-          <h2>Unlock Vault</h2>
+          <h2>{tr('unlockVault')}</h2>
           <p className="card-desc">
             Enter your master passphrase to manage accounts, backups, and security settings.
           </p>
           <form onSubmit={(e) => void handleUnlock(e)}>
             <div className="field">
-              <label htmlFor="opt-unlock">Master Passphrase</label>
+              <label htmlFor="opt-unlock">{tr('masterPassphrase')}</label>
               <input
                 id="opt-unlock"
                 type="password"
                 className="input"
+                placeholder={tr('enterPassphrase')}
                 value={unlockInput}
                 onChange={(e) => setUnlockInput(e.target.value)}
                 autoFocus
@@ -1060,7 +1078,7 @@ export function OptionsApp() {
               />
             </div>
             <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-              Unlock Vault
+              {tr('unlockVault')}
             </button>
           </form>
         </div>
@@ -1087,42 +1105,42 @@ export function OptionsApp() {
               className={`nav-btn${section === 'security' ? ' active' : ''}`}
               onClick={() => setSection('security')}
             >
-              <LockIcon size={15} /> Security & Lock
+              <LockIcon size={15} /> {tr('navSecurity')}
             </button>
             <button
               type="button"
               className={`nav-btn${section === 'backup' ? ' active' : ''}`}
               onClick={() => setSection('backup')}
             >
-              <UploadIcon size={15} /> Backup & Migration
+              <UploadIcon size={15} /> {tr('navBackup')}
             </button>
             <button
               type="button"
               className={`nav-btn${section === 'appearance' ? ' active' : ''}`}
               onClick={() => setSection('appearance')}
             >
-              <SettingsIcon size={15} /> Appearance & UX
+              <SettingsIcon size={15} /> {tr('navAppearance')}
             </button>
             <button
               type="button"
               className={`nav-btn${section === 'accounts' ? ' active' : ''}`}
               onClick={() => setSection('accounts')}
             >
-              <QrIcon size={15} /> Accounts ({accounts.length})
+              <QrIcon size={15} /> {tr('navAccounts', accounts.length)}
             </button>
             <button
               type="button"
               className={`nav-btn${section === 'health' ? ' active' : ''}`}
               onClick={() => setSection('health')}
             >
-              <HeartPulseIcon size={15} /> Vault Health{healthReport.issueCount > 0 ? ` (${healthReport.issueCount})` : ''}
+              <HeartPulseIcon size={15} /> {tr('navHealth')}{healthReport.issueCount > 0 ? ` (${healthReport.issueCount})` : ''}
             </button>
             <button
               type="button"
               className={`nav-btn${section === 'trash' ? ' active' : ''}`}
               onClick={() => setSection('trash')}
             >
-              <TrashIcon size={15} /> Trash{trash.length > 0 ? ` (${trash.length})` : ''}
+              <TrashIcon size={15} /> {trash.length > 0 ? tr('trashLabel', trash.length) : tr('navTrash')}
             </button>
           </nav>
 
@@ -1821,10 +1839,35 @@ export function OptionsApp() {
 
             {section === 'appearance' && (
               <div className="card">
-                <h2>Appearance & Behavior</h2>
+                <h2>{tr('appearanceTitle')}</h2>
                 <p className="card-desc">
-                  Customize theme and productivity options across Chrome, Edge, and Firefox.
+                  {tr('appearanceDesc')}
                 </p>
+
+                <div className="field" style={{ marginBottom: 14 }}>
+                  <label htmlFor="language-select">{tr('languageTitle')}</label>
+                  <select
+                    id="language-select"
+                    className="select"
+                    style={{ maxWidth: 260 }}
+                    value={settings.language}
+                    onChange={(e) =>
+                      void handleUpdateSettings({
+                        language: e.target.value as LanguagePreference,
+                      })
+                    }
+                  >
+                    <option value="auto">{tr('languageAuto')}</option>
+                    {LANGUAGE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <small style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                    {tr('languageDesc')}
+                  </small>
+                </div>
 
                 <div className="field">
                   <label>Color Theme</label>
@@ -1833,11 +1876,11 @@ export function OptionsApp() {
                       [
                         {
                           value: 'system',
-                          title: 'System',
+                          title: tr('themeSystem'),
                           desc: `Follow OS (currently ${systemDark ? 'dark' : 'light'})`,
                         },
-                        { value: 'dark', title: 'Dark', desc: 'High-contrast dark security UI' },
-                        { value: 'light', title: 'Light', desc: 'Clean bright workspace' },
+                        { value: 'dark', title: tr('themeDark'), desc: 'High-contrast dark security UI' },
+                        { value: 'light', title: tr('themeLight'), desc: 'Clean bright workspace' },
                       ] as { value: ThemePreference; title: string; desc: string }[]
                     ).map((opt) => (
                       <button
@@ -1855,7 +1898,7 @@ export function OptionsApp() {
 
                 <div className="toggle-row" style={{ marginTop: 14 }}>
                   <div>
-                    <label htmlFor="next-code-toggle">Show Next Code Preview</label>
+                    <label htmlFor="next-code-toggle">{tr('showNextCodeLabel')}</label>
                     <small>Preview the upcoming token when 5 seconds or less remain.</small>
                   </div>
                   <input
@@ -1870,7 +1913,7 @@ export function OptionsApp() {
 
                 <div className="toggle-row">
                   <div>
-                    <label htmlFor="privacy-mode-toggle">Privacy Mode (Hide Codes)</label>
+                    <label htmlFor="privacy-mode-toggle">{tr('privacyModeLabel')}</label>
                     <small>
                       Mask OTP codes (••• •••) in the popup to prevent shoulder-surfing. Click any masked code to copy or use the eye icon to reveal it.
                     </small>
@@ -1887,7 +1930,7 @@ export function OptionsApp() {
 
                 <div className="toggle-row">
                   <div>
-                    <label htmlFor="compact-mode-toggle">Compact / Dense View</label>
+                    <label htmlFor="compact-mode-toggle">{tr('compactModeLabel')}</label>
                     <small>
                       Use a tighter single-line row layout in the popup to view more accounts at once.
                     </small>
@@ -1904,7 +1947,7 @@ export function OptionsApp() {
 
                 <div className="toggle-row">
                   <div>
-                    <label>Cached Site Icons ({Object.keys(faviconCache).length})</label>
+                    <label>{tr('cachedIconsLabel', Object.keys(faviconCache).length)}</label>
                     <small>
                       Fallback favicons captured locally from matching active tabs (stored only on this device, never synced or fetched remotely when opening the popup).
                     </small>
@@ -1919,7 +1962,7 @@ export function OptionsApp() {
                       setNotice({ type: 'success', text: 'Cleared cached site icons.' });
                     }}
                   >
-                    Clear Cache
+                    {tr('clearCacheBtn')}
                   </button>
                 </div>
               </div>

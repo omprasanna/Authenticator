@@ -12,6 +12,8 @@ import { createAccountFromParsed, mergeImportedAccounts } from '../core/importer
 import { resolvePopupShortcut, stepSelectionIndex } from '../core/keyboard-nav';
 import { generateAccountCode, type GeneratedCodeInfo } from '../core/otp';
 import { formatTimeOffset } from '../core/vault-health';
+import type { MessageKey } from '../core/i18n';
+import { applyDocumentLanguage, t } from '../shared/i18n';
 import { parseScannedQrPayload } from '../core/qr-decode';
 import {
   DEFAULT_SETTINGS,
@@ -107,6 +109,12 @@ export function App() {
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attemptedFaviconHostsRef = useRef<Set<string>>(new Set());
 
+  const tr = useCallback(
+    (key: MessageKey, subs?: string | number | Array<string | number>) =>
+      t(key, subs, settings.language),
+    [settings.language],
+  );
+
   const flashStatus = useCallback((msg: string, options?: { undoAccountId?: string }) => {
     setStatusMsg(msg);
     setUndoAccountId(options?.undoAccountId ?? null);
@@ -140,6 +148,7 @@ export function App() {
       }
     }
     applyTheme(state.settings.theme);
+    applyDocumentLanguage(state.settings.language, 'extName');
 
     if (state.accounts.length === 0 && !state.encrypted && !state.locked) {
       void inspectRemoteSyncVault()
@@ -768,13 +777,13 @@ export function App() {
                 onClick={() => void handleStartScreenCapture()}
               >
                 <ScanIcon size={13} />
-                Scan
+                {tr('scanBtn')}
               </button>
               <button
                 type="button"
                 className="btn-icon"
-                title="Add account (QR upload, paste, or manual)"
-                aria-label="Add account"
+                title={tr('addAccountTitle')}
+                aria-label={tr('addAccountTitle')}
                 onClick={() => setAddOpen(true)}
               >
                 <PlusIcon size={16} />
@@ -782,16 +791,8 @@ export function App() {
               <button
                 type="button"
                 className={`btn-icon${settings.privacyMode ? ' active' : ''}`}
-                title={
-                  settings.privacyMode
-                    ? 'Disable Privacy Mode (show codes)'
-                    : 'Enable Privacy Mode (hide codes)'
-                }
-                aria-label={
-                  settings.privacyMode
-                    ? 'Disable Privacy Mode'
-                    : 'Enable Privacy Mode'
-                }
+                title={tr(settings.privacyMode ? 'privacyModeOn' : 'privacyModeOff')}
+                aria-label={tr(settings.privacyMode ? 'privacyModeOn' : 'privacyModeOff')}
                 aria-pressed={settings.privacyMode}
                 onClick={() => void handleTogglePrivacyMode()}
               >
@@ -804,8 +805,8 @@ export function App() {
             <button
               type="button"
               className="btn-icon"
-              title="Lock vault now"
-              aria-label="Lock vault"
+              title={tr('lockVault')}
+              aria-label={tr('lockVault')}
               onClick={() => void handleLock()}
             >
               <LockIcon size={15} />
@@ -815,8 +816,8 @@ export function App() {
           <button
             type="button"
             className="btn-icon"
-            title="Vault Manager, Backup & Settings"
-            aria-label="Open settings"
+            title={tr('openSettings')}
+            aria-label={tr('openSettings')}
             onClick={openOptionsPage}
           >
             <SettingsIcon size={15} />
@@ -829,7 +830,11 @@ export function App() {
           <p className="empty-desc">Loading vault…</p>
         </div>
       ) : locked ? (
-        <UnlockView pendingCount={pendingScans.length} onUnlock={handleUnlock} />
+        <UnlockView
+          pendingCount={pendingScans.length}
+          language={settings.language}
+          onUnlock={handleUnlock}
+        />
       ) : (
         <>
           {accounts.length > 0 && (
@@ -843,7 +848,7 @@ export function App() {
                     ref={searchInputRef}
                     type="search"
                     className="search-input"
-                    placeholder="Search accounts or domains… (/)"
+                    placeholder={tr('searchPlaceholder')}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
@@ -851,16 +856,8 @@ export function App() {
                 <button
                   type="button"
                   className={`btn-icon density-toggle${settings.compactMode ? ' active' : ''}`}
-                  title={
-                    settings.compactMode
-                      ? 'Switch to Comfortable View'
-                      : 'Switch to Compact / Dense View'
-                  }
-                  aria-label={
-                    settings.compactMode
-                      ? 'Switch to Comfortable View'
-                      : 'Switch to Compact View'
-                  }
+                  title={tr(settings.compactMode ? 'compactViewOn' : 'compactViewOff')}
+                  aria-label={tr(settings.compactMode ? 'compactViewOn' : 'compactViewOff')}
                   aria-pressed={settings.compactMode}
                   onClick={() => void handleToggleCompactMode()}
                 >
@@ -875,7 +872,7 @@ export function App() {
                     className={`pill${selectedFolder === 'ALL' ? ' active' : ''}`}
                     onClick={() => setSelectedFolder('ALL')}
                   >
-                    All ({accounts.length})
+                    {tr('allFilter', accounts.length)}
                   </button>
                   {accounts.some((a) => a.pinned) && (
                     <button
@@ -883,7 +880,7 @@ export function App() {
                       className={`pill${selectedFolder === 'PINNED' ? ' active' : ''}`}
                       onClick={() => setSelectedFolder('PINNED')}
                     >
-                      Pinned
+                      {tr('pinnedFilter')}
                     </button>
                   )}
                   {folders.map((f) => (
@@ -939,7 +936,7 @@ export function App() {
                     style={{ padding: '4px 8px', fontSize: 11 }}
                     onClick={() => void openBackupPage()}
                   >
-                    Back up
+                    {tr('backupNow')}
                   </button>
                   <button
                     type="button"
@@ -948,16 +945,16 @@ export function App() {
                     title="Snooze reminder for 7 days"
                     onClick={() => void handleSnoozeBackupReminder()}
                   >
-                    Later
+                    {tr('snoozeLater')}
                   </button>
                 </div>
               );
             })()
           ) : !encrypted && accounts.length >= 2 ? (
             <div className="banner">
-              <span className="banner-text">Protect your 2FA secrets with a master passphrase</span>
+              <span className="banner-text">{tr('encryptNudge')}</span>
               <button type="button" className="footer-link" onClick={openOptionsPage}>
-                Enable
+                {tr('enableBtn')}
               </button>
             </div>
           ) : null}
@@ -968,9 +965,9 @@ export function App() {
                 <div className="empty-icon">
                   <ScanIcon size={24} />
                 </div>
-                <h2 className="empty-title">No 2FA Accounts Yet</h2>
+                <h2 className="empty-title">{tr('emptyTitle')}</h2>
                 <p className="empty-desc">
-                  Scan a QR code directly from any webpage, upload or paste a QR image, or enter a secret key manually.
+                  {tr('emptyDesc')}
                 </p>
                 <div className="empty-actions">
                   <button
@@ -979,7 +976,7 @@ export function App() {
                     onClick={() => void handleStartScreenCapture()}
                   >
                     <ScanIcon size={14} />
-                    Scan QR on Current Page
+                    {tr('scanOnPage')}
                   </button>
                   <button
                     type="button"
@@ -987,7 +984,7 @@ export function App() {
                     onClick={() => setAddOpen(true)}
                   >
                     <PlusIcon size={14} />
-                    Upload QR / Manual Entry
+                    {tr('uploadOrManual')}
                   </button>
                   {hasRemoteSyncVault && (
                     <button
@@ -995,7 +992,7 @@ export function App() {
                       className="btn"
                       onClick={() => void openBackupPage()}
                     >
-                      Restore from Browser Sync
+                      {tr('restoreFromSync')}
                     </button>
                   )}
                 </div>
@@ -1005,7 +1002,7 @@ export function App() {
                 {matchedAccounts.length > 0 && (
                   <section aria-label="Matched website accounts">
                     <div className="section-label">
-                      <span>Current Site</span>
+                      <span>{tr('currentSite')}</span>
                       <span className="site-badge">● {activeHostname}</span>
                     </div>
                     {matchedAccounts.map((acc, idx) => (
@@ -1022,6 +1019,7 @@ export function App() {
                         privacyMode={settings.privacyMode}
                         revealed={revealedIds.has(acc.id)}
                         compact={settings.compactMode}
+                        language={settings.language}
                         canAutofill={canAutofill}
                         onCopy={(a, c) => void handleCopy(a, c)}
                         onAutofill={(a, c) => void handleAutofill(a, c)}
@@ -1041,7 +1039,7 @@ export function App() {
                   <section aria-label="All accounts">
                     {matchedAccounts.length > 0 && (
                       <div className="section-label" style={{ marginTop: 6 }}>
-                        <span>Other Accounts</span>
+                        <span>{tr('otherAccounts')}</span>
                         <span>{filteredAccounts.length}</span>
                       </div>
                     )}
@@ -1060,6 +1058,7 @@ export function App() {
                         privacyMode={settings.privacyMode}
                         revealed={revealedIds.has(acc.id)}
                         compact={settings.compactMode}
+                        language={settings.language}
                         canAutofill={canAutofill}
                         draggable={canReorder}
                         isDragging={dragId === acc.id}
@@ -1088,7 +1087,7 @@ export function App() {
 
                 {matchedAccounts.length === 0 && filteredAccounts.length === 0 && (
                   <div className="empty-state" style={{ padding: '28px 16px' }}>
-                    <p className="empty-desc">No accounts match &ldquo;{search}&rdquo;.</p>
+                    <p className="empty-desc">{tr('noSearchMatch', search)}</p>
                   </div>
                 )}
               </>
@@ -1101,9 +1100,9 @@ export function App() {
         <span>
           {encrypted
             ? settings.syncEnabled
-              ? '🔒 AES-256 · Synced'
-              : '🔒 AES-256 Encrypted'
-            : 'Local Vault'}
+              ? tr('footerAesSynced')
+              : tr('footerAesEncrypted')
+            : tr('footerLocalVault')}
         </span>
         <div className="footer-links">
           {!locked && settings.timeOffsetSeconds !== 0 && (
@@ -1113,16 +1112,16 @@ export function App() {
               title="Manual TOTP clock offset is active — click to adjust"
               onClick={() => void openHealthPage()}
             >
-              Clock {formatTimeOffset(settings.timeOffsetSeconds)}
+              {tr('clockOffsetBadge', formatTimeOffset(settings.timeOffsetSeconds))}
             </button>
           )}
           {!locked && trash.length > 0 && (
             <button type="button" className="footer-link" onClick={() => void openTrashPage()}>
-              Trash ({trash.length})
+              {tr('trashLabel', trash.length)}
             </button>
           )}
           <button type="button" className="footer-link" onClick={openOptionsPage}>
-            Backup & Settings
+            {tr('backupAndSettings')}
           </button>
         </div>
       </footer>
@@ -1186,7 +1185,7 @@ export function App() {
 
       <ModalDialog
         open={Boolean(deleteAccount)}
-        title="Move Account to Trash?"
+        title={tr('deleteModalTitle')}
         onClose={() => setDeleteAccount(null)}
         width={310}
       >
@@ -1202,7 +1201,7 @@ export function App() {
                 style={{ flex: 1 }}
                 onClick={() => setDeleteAccount(null)}
               >
-                Cancel
+                {tr('cancelBtn')}
               </button>
               <button
                 type="button"
@@ -1210,7 +1209,7 @@ export function App() {
                 style={{ flex: 1 }}
                 onClick={() => void handleConfirmDelete()}
               >
-                Move to Trash
+                {tr('moveToTrash')}
               </button>
             </div>
           </div>

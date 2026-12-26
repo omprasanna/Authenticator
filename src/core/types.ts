@@ -38,6 +38,10 @@ export interface Account {
 
 export type ThemePreference = 'system' | 'dark' | 'light';
 
+export type SupportedLocale = 'en' | 'es' | 'fr' | 'de' | 'hi' | 'ja';
+
+export type LanguagePreference = 'auto' | SupportedLocale;
+
 export interface Settings {
   theme: ThemePreference;
   /** Auto-lock delay in minutes when encryption is enabled; 0 = only on browser close */
@@ -56,6 +60,8 @@ export interface Settings {
   compactMode: boolean;
   /** Manual clock offset in seconds applied to TOTP/Steam generation (-300 to +300) */
   timeOffsetSeconds: number;
+  /** UI display language ('auto' follows browser locale) */
+  language: LanguagePreference;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -68,6 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   syncEnabled: false,
   compactMode: false,
   timeOffsetSeconds: 0,
+  language: 'auto',
 };
 
 export interface SyncEnvelopeMeta {
