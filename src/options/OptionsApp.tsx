@@ -37,6 +37,7 @@ import {
 import { ext, sendRuntimeMessage } from '../shared/browser';
 import {
   LockIcon,
+  PrinterIcon,
   QrIcon,
   RefreshIcon,
   SettingsIcon,
@@ -44,6 +45,7 @@ import {
   TrashIcon,
   UploadIcon,
 } from '../shared/Icons';
+import { EmergencySheetView } from './EmergencySheetView';
 import { applyTheme } from '../shared/theme';
 import { useAutoLockActivity } from '../shared/useAutoLockActivity';
 import {
@@ -109,6 +111,7 @@ export function OptionsApp() {
   const [confirmClearSync, setConfirmClearSync] = useState(false);
   const [confirmPullOverwrite, setConfirmPullOverwrite] = useState(false);
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+  const [showEmergencySheet, setShowEmergencySheet] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
@@ -173,6 +176,12 @@ export function OptionsApp() {
       setConfirmPullOverwrite(false);
     }
   }, [section, locked, settings.syncEnabled, accounts.length]);
+
+  useEffect(() => {
+    if (locked || accounts.length === 0) {
+      setShowEmergencySheet(false);
+    }
+  }, [locked, accounts.length]);
 
   useEffect(() => {
     void refresh();
@@ -596,6 +605,7 @@ export function OptionsApp() {
     setBackupMeta(DEFAULT_BACKUP_META);
     setEncrypted(false);
     setLocked(false);
+    setShowEmergencySheet(false);
     setWipeConfirm('');
     setNotice({ type: 'warning', text: 'Vault wiped cleanly.' });
   }
@@ -610,7 +620,7 @@ export function OptionsApp() {
 
   return (
     <div className="options-shell">
-      <header className="options-topbar">
+      <header className="options-topbar no-print">
         <div className="options-brand">
           <div className="options-brand-mark">
             <ShieldIcon size={20} />
@@ -633,6 +643,7 @@ export function OptionsApp() {
                 await lockVault();
                 await sendRuntimeMessage({ type: 'LOCK_VAULT' });
                 setLocked(true);
+                setShowEmergencySheet(false);
                 setAccounts([]);
                 setTrash([]);
                 setNotice(null);
@@ -645,7 +656,9 @@ export function OptionsApp() {
       </header>
 
       {notice && (
-        <div className={`alert alert-${notice.type}${notice.undoAccountId ? ' alert-row' : ''}`}>
+        <div
+          className={`alert alert-${notice.type} no-print${notice.undoAccountId ? ' alert-row' : ''}`}
+        >
           <span>{notice.text}</span>
           {notice.undoAccountId && (
             <button
@@ -684,6 +697,18 @@ export function OptionsApp() {
             </button>
           </form>
         </div>
+      ) : showEmergencySheet ? (
+        <EmergencySheetView
+          accounts={accounts}
+          onClose={() => setShowEmergencySheet(false)}
+          onPrintTriggered={async () => {
+            if (encrypted && !locked) {
+              await touchVaultActivity({ force: true });
+            }
+            const meta = await recordVaultBackup();
+            setBackupMeta(meta);
+          }}
+        />
       ) : (
         <div className="options-layout">
           <nav className="options-nav" aria-label="Settings sections">
@@ -975,6 +1000,14 @@ export function OptionsApp() {
                       onClick={() => void handleExportPlaintextUris()}
                     >
                       Export Plaintext otpauth:// (.txt)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={accounts.length === 0}
+                      onClick={() => setShowEmergencySheet(true)}
+                    >
+                      <PrinterIcon size={14} /> Printable Emergency Sheet
                     </button>
                   </div>
 
