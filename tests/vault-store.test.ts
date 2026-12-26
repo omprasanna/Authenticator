@@ -248,6 +248,7 @@ describe('settings persistence', () => {
       privacyMode: false,
       clipboardClearSeconds: 0,
       backupRemindersEnabled: true,
+      syncEnabled: false,
     });
   });
 
@@ -264,6 +265,7 @@ describe('settings persistence', () => {
       privacyMode: true,
       clipboardClearSeconds: -1,
       backupRemindersEnabled: true,
+      syncEnabled: false,
     });
 
     const updatedFixed = await saveSettings({ clipboardClearSeconds: 30 });

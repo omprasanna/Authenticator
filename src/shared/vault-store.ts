@@ -1,5 +1,16 @@
 import { BACKUP_SNOOZE_MS, DEFAULT_BACKUP_META } from '../core/backup-reminder';
 import {
+  DEFAULT_SYNC_STATUS,
+  SYNC_META_KEY,
+  estimateSyncItemsBytes,
+  getAllSyncKeys,
+  getObsoleteSyncChunkKeys,
+  isValidSyncMeta,
+  packEncryptedVaultForSync,
+  syncChunkKey,
+  unpackEncryptedVaultFromSync,
+} from '../core/sync-chunks';
+import {
   decryptVaultWithKey,
   decryptVaultWithPassphrase,
   encryptVaultWithKey,
@@ -22,21 +33,28 @@ import {
   type PlainVaultEnvelope,
   type Settings,
   type StoredVault,
+  type SyncEnvelopeMeta,
+  type SyncStatus,
   type TrashedAccount,
   type VaultPayload,
 } from '../core/types';
 import {
   ext,
+  isStorageSyncAvailable,
   storageLocalGet,
   storageLocalSet,
   storageSessionGet,
   storageSessionRemove,
   storageSessionSet,
+  storageSyncGet,
+  storageSyncRemove,
+  storageSyncSet,
 } from './browser';
 
 const VAULT_KEY = 'authenticator_vault_v1';
 const SETTINGS_KEY = 'authenticator_settings_v1';
 const BACKUP_META_KEY = 'authenticator_backup_meta_v1';
+const SYNC_STATUS_KEY = 'authenticator_sync_status_v1';
 const SESSION_AES_JWK_KEY = 'authenticator_session_aes_jwk';
 const SESSION_PENDING_SCANS_KEY = 'authenticator_pending_scans';
 export const AUTOLOCK_ALARM_NAME = 'authenticator_autolock';
@@ -44,6 +62,7 @@ export const AUTOLOCK_ALARM_NAME = 'authenticator_autolock';
 const VAULT_WRITE_LOCK_NAME = 'authenticator-vault-write';
 const PENDING_SCANS_LOCK_NAME = 'authenticator-pending-scans';
 const BACKUP_META_LOCK_NAME = 'authenticator-backup-meta';
+const SYNC_OP_LOCK_NAME = 'authenticator-sync-op';
 
 interface LockManagerLike {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;
@@ -511,6 +530,9 @@ export async function mutateAccounts(
   if (changed && options?.markBackupDirty !== false) {
     await markVaultModified();
   }
+  if (changed) {
+    await maybeAutoPushSync();
+  }
   return next;
 }
 
@@ -529,6 +551,7 @@ export async function moveAccountToTrash(
   });
   if (outcome.removed !== null) {
     await markVaultModified(now);
+    await maybeAutoPushSync();
   }
   return outcome;
 }
@@ -548,6 +571,7 @@ export async function restoreTrashedAccount(
   });
   if (outcome.restored !== null) {
     await markVaultModified(now);
+    await maybeAutoPushSync();
   }
   return outcome;
 }
@@ -558,11 +582,13 @@ export async function restoreTrashedAccount(
 export async function deleteTrashedAccountPermanently(
   accountId: string,
 ): Promise<TrashedAccount[]> {
-  return withVaultWriteLock(async () => {
+  const nextTrash = await withVaultWriteLock(async () => {
     const { vault, accounts, trash } = await readPayloadForWrite();
-    const nextTrash = permanentlyDeleteFromTrash(trash, accountId);
-    return writePayload(vault, accounts, nextTrash);
+    const updatedTrash = permanentlyDeleteFromTrash(trash, accountId);
+    return writePayload(vault, accounts, updatedTrash);
   });
+  await maybeAutoPushSync();
+  return nextTrash;
 }
 
 /**
@@ -573,6 +599,7 @@ export async function emptyTrash(): Promise<void> {
     const { vault, accounts } = await readPayloadForWrite();
     await writePayload(vault, accounts, []);
   });
+  await maybeAutoPushSync();
 }
 
 /**
@@ -611,10 +638,12 @@ export async function changeVaultPassphrase(
     await storageSessionSet({ [SESSION_AES_JWK_KEY]: jwk });
     await scheduleAutoLock();
   });
+  await maybeAutoPushSync();
 }
 
 /**
  * Disables vault encryption after verifying the current master passphrase.
+ * Also turns off browser sync so plaintext secrets are never synced.
  */
 export async function disableVaultEncryption(currentPassphrase: string): Promise<void> {
   await withVaultWriteLock(async () => {
@@ -631,10 +660,15 @@ export async function disableVaultEncryption(currentPassphrase: string): Promise
     await storageLocalSet({ [VAULT_KEY]: plain });
     await lockVault();
   });
+  const settings = await getSettings();
+  if (settings.syncEnabled) {
+    await saveSettings({ syncEnabled: false });
+  }
 }
 
 /**
- * Wipes the entire vault back to an empty unencrypted state.
+ * Wipes the entire local vault back to an empty unencrypted state.
+ * Disables local sync without deleting any remote cloud copy.
  */
 export async function wipeVault(): Promise<void> {
   await withVaultWriteLock(async () => {
@@ -644,9 +678,207 @@ export async function wipeVault(): Promise<void> {
       payload: { version: 1, accounts: [] },
     };
     await withStorageLock(BACKUP_META_LOCK_NAME, async () => {
-      await storageLocalSet({ [VAULT_KEY]: empty, [BACKUP_META_KEY]: DEFAULT_BACKUP_META });
+      await storageLocalSet({
+        [VAULT_KEY]: empty,
+        [BACKUP_META_KEY]: DEFAULT_BACKUP_META,
+        [SYNC_STATUS_KEY]: DEFAULT_SYNC_STATUS,
+      });
     });
     await clearPendingScans();
     await lockVault();
   });
+  const settings = await getSettings();
+  if (settings.syncEnabled) {
+    await saveSettings({ syncEnabled: false });
+  }
+}
+
+// =========================================================================
+// Zero-Knowledge Browser Sync (Opt-In, Encrypted Envelopes Only)
+// =========================================================================
+
+export async function getSyncStatus(): Promise<SyncStatus> {
+  const data = await storageLocalGet<Record<string, unknown>>([SYNC_STATUS_KEY]);
+  const raw = data[SYNC_STATUS_KEY] as Partial<SyncStatus> | undefined;
+  return {
+    ...DEFAULT_SYNC_STATUS,
+    ...(raw ?? {}),
+  };
+}
+
+async function setSyncStatus(next: SyncStatus): Promise<SyncStatus> {
+  await storageLocalSet({ [SYNC_STATUS_KEY]: next });
+  return next;
+}
+
+export async function inspectRemoteSyncVault(): Promise<{
+  available: boolean;
+  exists: boolean;
+  meta?: SyncEnvelopeMeta;
+}> {
+  if (!isStorageSyncAvailable()) {
+    return { available: false, exists: false };
+  }
+  const data = await storageSyncGet<Record<string, unknown>>([SYNC_META_KEY]);
+  const meta = data[SYNC_META_KEY];
+  if (!isValidSyncMeta(meta)) {
+    return { available: true, exists: false };
+  }
+  return { available: true, exists: true, meta };
+}
+
+/**
+ * Pushes the local AES-256-GCM encrypted vault envelope to `storage.sync`.
+ * Strictly refuses unencrypted vaults.
+ */
+export async function pushVaultToSync(now = Date.now()): Promise<SyncStatus> {
+  return withStorageLock(SYNC_OP_LOCK_NAME, async () => {
+    if (!isStorageSyncAvailable()) {
+      throw new Error('Browser sync storage is unavailable in this browser.');
+    }
+
+    const vault = await getStoredVault();
+    if (!vault.encrypted) {
+      throw new Error('Enable vault encryption before using browser sync.');
+    }
+
+    try {
+      const existingData = await storageSyncGet<Record<string, unknown>>([SYNC_META_KEY]);
+      const previousMeta = existingData[SYNC_META_KEY];
+      const previousChunkCount = isValidSyncMeta(previousMeta) ? previousMeta.chunkCount : 0;
+
+      const { items, meta, bytesUsed } = packEncryptedVaultForSync(vault, { updatedAt: now });
+      await storageSyncSet(items);
+
+      const obsoleteKeys = getObsoleteSyncChunkKeys(previousChunkCount, meta.chunkCount);
+      if (obsoleteKeys.length > 0) {
+        await storageSyncRemove(obsoleteKeys);
+      }
+
+      return setSyncStatus({
+        lastSyncedAt: now,
+        lastRevisionId: meta.revisionId,
+        lastError: null,
+        bytesUsed,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const current = await getSyncStatus();
+      await setSyncStatus({ ...current, lastError: msg });
+      throw err;
+    }
+  });
+}
+
+/**
+ * Pulls the encrypted vault envelope from `storage.sync` into local storage.
+ * If the local session key can no longer decrypt the pulled vault, locks the vault.
+ */
+export async function pullVaultFromSync(
+  options?: { force?: boolean },
+): Promise<{ updated: boolean; lockedRequired: boolean; status: SyncStatus }> {
+  return withStorageLock(SYNC_OP_LOCK_NAME, async () => {
+    const currentStatus = await getSyncStatus();
+    if (!isStorageSyncAvailable()) {
+      return { updated: false, lockedRequired: false, status: currentStatus };
+    }
+
+    const metaData = await storageSyncGet<Record<string, unknown>>([SYNC_META_KEY]);
+    const remoteMeta = metaData[SYNC_META_KEY];
+    if (!isValidSyncMeta(remoteMeta)) {
+      return { updated: false, lockedRequired: false, status: currentStatus };
+    }
+
+    if (!options?.force && remoteMeta.revisionId === currentStatus.lastRevisionId) {
+      return { updated: false, lockedRequired: false, status: currentStatus };
+    }
+
+    const chunkKeys: string[] = [];
+    for (let i = 0; i < remoteMeta.chunkCount; i++) {
+      chunkKeys.push(syncChunkKey(i));
+    }
+    const chunkData = await storageSyncGet<Record<string, unknown>>(chunkKeys);
+    const combined: Record<string, unknown> = {
+      [SYNC_META_KEY]: remoteMeta,
+      ...chunkData,
+    };
+
+    const unpacked = unpackEncryptedVaultFromSync(combined);
+    if (!unpacked) {
+      return { updated: false, lockedRequired: false, status: currentStatus };
+    }
+
+    let lockedRequired = false;
+    await withVaultWriteLock(async () => {
+      await storageLocalSet({ [VAULT_KEY]: unpacked.envelope });
+      const key = await getSessionCryptoKey();
+      if (!key) {
+        lockedRequired = true;
+        return;
+      }
+      try {
+        await decryptVaultWithKey(unpacked.envelope, key);
+      } catch {
+        await lockVault();
+        lockedRequired = true;
+      }
+    });
+
+    const packedBytes = estimateSyncItemsBytes(combined);
+    const status = await setSyncStatus({
+      lastSyncedAt: Date.now(),
+      lastRevisionId: unpacked.meta.revisionId,
+      lastError: null,
+      bytesUsed: packedBytes,
+    });
+
+    return { updated: true, lockedRequired, status };
+  });
+}
+
+/**
+ * Opts in to zero-knowledge browser sync using either local push or remote pull.
+ */
+export async function enableBrowserSync(
+  strategy: 'push' | 'pull' = 'push',
+): Promise<{ status: SyncStatus; lockedRequired: boolean }> {
+  if (strategy === 'pull') {
+    const res = await pullVaultFromSync({ force: true });
+    if (!res.updated) {
+      throw new Error('No complete encrypted vault found in browser sync.');
+    }
+    await saveSettings({ syncEnabled: true });
+    return { status: res.status, lockedRequired: res.lockedRequired };
+  }
+
+  const status = await pushVaultToSync();
+  await saveSettings({ syncEnabled: true });
+  return { status, lockedRequired: false };
+}
+
+/**
+ * Disables browser sync and optionally deletes the remote encrypted copy.
+ */
+export async function disableBrowserSync(options?: { clearRemote?: boolean }): Promise<void> {
+  await saveSettings({ syncEnabled: false });
+  if (options?.clearRemote && isStorageSyncAvailable()) {
+    await withStorageLock(SYNC_OP_LOCK_NAME, async () => {
+      const data = await storageSyncGet<Record<string, unknown>>([SYNC_META_KEY]);
+      const meta = data[SYNC_META_KEY];
+      const chunkCount = isValidSyncMeta(meta) ? meta.chunkCount : 16;
+      await storageSyncRemove(getAllSyncKeys(chunkCount));
+      await setSyncStatus(DEFAULT_SYNC_STATUS);
+    });
+  }
+}
+
+async function maybeAutoPushSync(): Promise<void> {
+  if (!isStorageSyncAvailable()) return;
+  try {
+    const settings = await getSettings();
+    if (!settings.syncEnabled) return;
+    await pushVaultToSync();
+  } catch {
+    // Sync errors are recorded in SyncStatus.lastError; never fail local vault writes.
+  }
 }

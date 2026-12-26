@@ -31,6 +31,7 @@ import { ModalDialog } from '../shared/ModalDialog';
 import { applyTheme } from '../shared/theme';
 import { useAutoLockActivity } from '../shared/useAutoLockActivity';
 import {
+  inspectRemoteSyncVault,
   loadVaultState,
   lockVault,
   moveAccountToTrash,
@@ -57,6 +58,7 @@ export function App() {
   const [trash, setTrash] = useState<TrashedAccount[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [backupMeta, setBackupMeta] = useState<BackupMeta>(DEFAULT_BACKUP_META);
+  const [hasRemoteSyncVault, setHasRemoteSyncVault] = useState(false);
   const [pendingScans, setPendingScans] = useState<PendingScan[]>([]);
 
   const [activeTabId, setActiveTabId] = useState<number | null>(null);
@@ -112,6 +114,14 @@ export function App() {
       }
     }
     applyTheme(state.settings.theme);
+
+    if (state.accounts.length === 0 && !state.encrypted && !state.locked) {
+      void inspectRemoteSyncVault()
+        .then((res) => setHasRemoteSyncVault(res.exists))
+        .catch(() => setHasRemoteSyncVault(false));
+    } else {
+      setHasRemoteSyncVault(false);
+    }
 
     if (tab?.id !== undefined) setActiveTabId(tab.id);
     if (tab?.windowId !== undefined) setActiveWindowId(tab.windowId);
@@ -882,6 +892,15 @@ export function App() {
                     <PlusIcon size={14} />
                     Upload QR / Manual Entry
                   </button>
+                  {hasRemoteSyncVault && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => void openBackupPage()}
+                    >
+                      Restore from Browser Sync
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (
@@ -978,7 +997,13 @@ export function App() {
       )}
 
       <footer className="popup-footer">
-        <span>{encrypted ? '🔒 AES-256 Encrypted' : 'Local Vault'}</span>
+        <span>
+          {encrypted
+            ? settings.syncEnabled
+              ? '🔒 AES-256 · Synced'
+              : '🔒 AES-256 Encrypted'
+            : 'Local Vault'}
+        </span>
         <div className="footer-links">
           {!locked && trash.length > 0 && (
             <button type="button" className="footer-link" onClick={() => void openTrashPage()}>

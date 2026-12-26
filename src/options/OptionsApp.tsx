@@ -18,12 +18,19 @@ import {
 } from '../core/importers';
 import { decodeQrFromBlob, parseScannedQrPayload } from '../core/qr-decode';
 import { getRecoveryCodeStats } from '../core/recovery-codes';
+import {
+  DEFAULT_SYNC_STATUS,
+  SYNC_MAX_TOTAL_BYTES,
+  isSyncStorageKey,
+} from '../core/sync-chunks';
 import { getDaysRemainingInTrash } from '../core/trash';
 import {
   DEFAULT_SETTINGS,
   type Account,
   type BackupMeta,
   type Settings,
+  type SyncEnvelopeMeta,
+  type SyncStatus,
   type ThemePreference,
   type TrashedAccount,
 } from '../core/types';
@@ -42,13 +49,20 @@ import { useAutoLockActivity } from '../shared/useAutoLockActivity';
 import {
   changeVaultPassphrase,
   deleteTrashedAccountPermanently,
+  disableBrowserSync,
   disableVaultEncryption,
   emptyTrash,
+  enableBrowserSync,
   enableVaultEncryption,
+  getBackupMeta,
+  getSyncStatus,
+  inspectRemoteSyncVault,
   loadVaultState,
   lockVault,
   moveAccountToTrash,
   mutateAccounts,
+  pullVaultFromSync,
+  pushVaultToSync,
   recordVaultBackup,
   restoreTrashedAccount,
   saveSettings,
@@ -85,6 +99,15 @@ export function OptionsApp() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [trash, setTrash] = useState<TrashedAccount[]>([]);
   const [backupMeta, setBackupMeta] = useState<BackupMeta>(DEFAULT_BACKUP_META);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(DEFAULT_SYNC_STATUS);
+  const [remoteSync, setRemoteSync] = useState<{
+    available: boolean;
+    exists: boolean;
+    meta?: SyncEnvelopeMeta;
+  }>({ available: true, exists: false });
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [confirmClearSync, setConfirmClearSync] = useState(false);
+  const [confirmPullOverwrite, setConfirmPullOverwrite] = useState(false);
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [systemDark, setSystemDark] = useState(
@@ -117,13 +140,19 @@ export function OptionsApp() {
   const [wipeConfirm, setWipeConfirm] = useState('');
 
   const refresh = useCallback(async () => {
-    const state = await loadVaultState();
+    const [state, status, remote] = await Promise.all([
+      loadVaultState(),
+      getSyncStatus(),
+      inspectRemoteSyncVault(),
+    ]);
     setEncrypted(state.encrypted);
     setLocked(state.locked);
     setAccounts(state.accounts);
     setTrash(state.trash);
     setSettings(state.settings);
     setBackupMeta(state.backupMeta);
+    setSyncStatus(status);
+    setRemoteSync(remote);
     applyTheme(state.settings.theme);
     setLoading(false);
   }, []);
@@ -135,6 +164,15 @@ export function OptionsApp() {
       setConfirmEmptyTrash(false);
     }
   }, [section, locked, trash.length]);
+
+  useEffect(() => {
+    if (section !== 'backup' || locked || !settings.syncEnabled) {
+      setConfirmClearSync(false);
+    }
+    if (section !== 'backup' || locked || settings.syncEnabled || accounts.length === 0) {
+      setConfirmPullOverwrite(false);
+    }
+  }, [section, locked, settings.syncEnabled, accounts.length]);
 
   useEffect(() => {
     void refresh();
@@ -158,10 +196,13 @@ export function OptionsApp() {
           'authenticator_vault_v1' in changes ||
           'authenticator_settings_v1' in changes ||
           'authenticator_backup_meta_v1' in changes ||
+          'authenticator_sync_status_v1' in changes ||
           'authenticator_session_aes_jwk' in changes
         ) {
           void refresh();
         }
+      } else if (areaName === 'sync' && Object.keys(changes).some(isSyncStorageKey)) {
+        void refresh();
       }
     };
     ext.storage.onChanged.addListener(onStorageChanged);
@@ -442,6 +483,108 @@ export function OptionsApp() {
     setTrash([]);
     setConfirmEmptyTrash(false);
     setNotice({ type: 'warning', text: 'Trash emptied permanently.' });
+  }
+
+  async function handleEnableSync(strategy: 'push' | 'pull'): Promise<void> {
+    setNotice(null);
+    setConfirmPullOverwrite(false);
+    setSyncBusy(true);
+    try {
+      const res = await enableBrowserSync(strategy);
+      await refresh();
+      setNotice({
+        type: 'success',
+        text:
+          strategy === 'pull'
+            ? res.lockedRequired
+              ? 'Encrypted vault downloaded from browser sync. Enter your master passphrase to unlock.'
+              : 'Encrypted vault synced from your browser account.'
+            : 'Zero-knowledge browser sync enabled. Your encrypted vault is now synced.',
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to enable browser sync',
+      });
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function handleSyncNow(): Promise<void> {
+    setNotice(null);
+    setSyncBusy(true);
+    try {
+      const [remote, latestStatus, latestBackupMeta] = await Promise.all([
+        inspectRemoteSyncVault(),
+        getSyncStatus(),
+        getBackupMeta(),
+      ]);
+      const remoteIsNewer =
+        remote.exists &&
+        remote.meta &&
+        remote.meta.revisionId !== latestStatus.lastRevisionId &&
+        (latestStatus.lastSyncedAt === null ||
+          remote.meta.updatedAt > latestStatus.lastSyncedAt);
+      const localHasNewerEdits =
+        remote.meta !== undefined &&
+        latestBackupMeta.lastModifiedAt !== null &&
+        latestBackupMeta.lastModifiedAt > remote.meta.updatedAt &&
+        (latestStatus.lastSyncedAt === null ||
+          latestBackupMeta.lastModifiedAt > latestStatus.lastSyncedAt);
+
+      if (remoteIsNewer && !localHasNewerEdits) {
+        const pulled = await pullVaultFromSync({ force: true });
+        await refresh();
+        if (!pulled.updated) {
+          setNotice({
+            type: 'warning',
+            text: 'Remote sync data is incomplete — waiting for browser sync to finish.',
+          });
+          return;
+        }
+        setNotice({
+          type: 'success',
+          text: pulled.lockedRequired
+            ? 'Pulled newer encrypted vault. Enter your master passphrase to unlock.'
+            : 'Pulled latest changes from browser sync.',
+        });
+      } else {
+        const status = await pushVaultToSync();
+        setSyncStatus(status);
+        setNotice({ type: 'success', text: 'Encrypted vault synced.' });
+      }
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Sync failed',
+      });
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function handleDisableSync(clearRemote: boolean): Promise<void> {
+    setNotice(null);
+    setSyncBusy(true);
+    try {
+      await disableBrowserSync({ clearRemote });
+      setConfirmClearSync(false);
+      await refresh();
+      setNotice({
+        type: clearRemote ? 'warning' : 'success',
+        text: clearRemote
+          ? 'Browser sync disabled and encrypted cloud copy deleted.'
+          : 'Browser sync disabled on this browser.',
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not disable browser sync',
+      });
+    } finally {
+      setSyncBusy(false);
+    }
   }
 
   async function handleWipeVault(e: FormEvent): Promise<void> {
@@ -867,6 +1010,180 @@ export function OptionsApp() {
                       }
                     />
                   </div>
+                </div>
+
+                <div className="card">
+                  <div className="card-header-row">
+                    <div>
+                      <h2>Zero-Knowledge Browser Sync (Opt-In)</h2>
+                      <p className="card-desc">
+                        Sync only your AES-256-GCM encrypted vault across signed-in browsers using built-in browser sync storage (no external servers). Your master passphrase never leaves this device.
+                      </p>
+                    </div>
+                    {encrypted && settings.syncEnabled && (
+                      <span className="badge-pill encrypted">Sync Active</span>
+                    )}
+                  </div>
+
+                  {!remoteSync.available ? (
+                    <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                      Browser sync storage is unavailable in this environment.
+                    </p>
+                  ) : !encrypted ? (
+                    <div>
+                      <p style={{ marginTop: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                        Enable AES-256-GCM vault encryption first — unencrypted vaults are never uploaded to browser sync.
+                      </p>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => setSection('security')}
+                        >
+                          <LockIcon size={14} /> Go to Security & Lock
+                        </button>
+                        {remoteSync.exists && remoteSync.meta && (
+                          confirmPullOverwrite && accounts.length > 0 ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn"
+                                disabled={syncBusy}
+                                onClick={() => setConfirmPullOverwrite(false)}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-danger"
+                                disabled={syncBusy}
+                                onClick={() => void handleEnableSync('pull')}
+                              >
+                                Replace {accounts.length} Local Account
+                                {accounts.length === 1 ? '' : 's'}
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={syncBusy}
+                              onClick={() => {
+                                if (accounts.length > 0) {
+                                  setConfirmPullOverwrite(true);
+                                } else {
+                                  void handleEnableSync('pull');
+                                }
+                              }}
+                            >
+                              Restore Encrypted Vault ({formatBackupAge(remoteSync.meta.updatedAt)})
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  ) : !settings.syncEnabled ? (
+                    <div>
+                      {remoteSync.exists && remoteSync.meta ? (
+                        <>
+                          <p style={{ marginTop: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                            An encrypted vault was found in browser sync (updated {formatBackupAge(remoteSync.meta.updatedAt)}). Choose which copy to keep:
+                          </p>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              disabled={syncBusy}
+                              onClick={() => void handleEnableSync('pull')}
+                            >
+                              Download from Sync (Replace Local)
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={syncBusy}
+                              onClick={() => void handleEnableSync('push')}
+                            >
+                              Upload Local (Overwrite Sync)
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={syncBusy}
+                          onClick={() => void handleEnableSync('push')}
+                        >
+                          Enable Encrypted Browser Sync
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="backup-status-row">
+                        <span className="badge-pill">
+                          Last synced: {formatBackupAge(syncStatus.lastSyncedAt)}
+                        </span>
+                        <span className="badge-pill">
+                          {(syncStatus.bytesUsed / 1024).toFixed(1)} KB /{' '}
+                          {Math.round(SYNC_MAX_TOTAL_BYTES / 1024)} KB
+                        </span>
+                      </div>
+
+                      {syncStatus.lastError && (
+                        <div className="alert alert-error">{syncStatus.lastError}</div>
+                      )}
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={syncBusy}
+                          onClick={() => void handleSyncNow()}
+                        >
+                          <RefreshIcon size={13} /> {syncBusy ? 'Syncing…' : 'Sync Now'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={syncBusy}
+                          onClick={() => void handleDisableSync(false)}
+                        >
+                          Disable Sync
+                        </button>
+                        {confirmClearSync ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={syncBusy}
+                              onClick={() => setConfirmClearSync(false)}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger"
+                              disabled={syncBusy}
+                              onClick={() => void handleDisableSync(true)}
+                            >
+                              Confirm Delete Cloud Copy
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            disabled={syncBusy}
+                            onClick={() => setConfirmClearSync(true)}
+                          >
+                            <TrashIcon size={13} /> Delete Cloud Copy
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="card">

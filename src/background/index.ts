@@ -4,6 +4,7 @@ import { createAccountFromParsed, mergeImportedAccounts } from '../core/importer
 import { resolveInstantAutofillAccount } from '../core/keyboard-nav';
 import { generateAccountCode } from '../core/otp';
 import { decodeQrFromDataUrl, parseScannedQrPayload } from '../core/qr-decode';
+import { isSyncStorageKey } from '../core/sync-chunks';
 import type { Account, BgMessage, BgResponse, CaptureRect } from '../core/types';
 import { autofillCodeInTab } from '../shared/autofill-client';
 import {
@@ -18,9 +19,11 @@ import {
   AUTOLOCK_ALARM_NAME,
   addPendingScan,
   getPendingScans,
+  getSettings,
   loadVaultState,
   lockVault,
   mutateAccounts,
+  pullVaultFromSync,
   scheduleAutoLock,
   touchVaultActivity,
 } from '../shared/vault-store';
@@ -614,6 +617,21 @@ ext.alarms.onAlarm.addListener((alarm) => {
     void executeClipboardClear({ force: true });
   } else if (alarm.name === CLIPBOARD_CLEAR_ALARM_NAME) {
     void executeClipboardClear();
+  }
+});
+
+ext.storage.onChanged?.addListener((changes, areaName) => {
+  if (areaName === 'sync' && Object.keys(changes).some(isSyncStorageKey)) {
+    void (async () => {
+      try {
+        const settings = await getSettings();
+        if (settings.syncEnabled) {
+          await pullVaultFromSync();
+        }
+      } catch (err) {
+        console.warn('Sync pull failed:', err);
+      }
+    })();
   }
 });
 

@@ -48,6 +48,8 @@ export interface Settings {
   clipboardClearSeconds: number;
   /** Show a subtle reminder banner when accounts change since the last backup */
   backupRemindersEnabled: boolean;
+  /** Opt-in zero-knowledge browser sync (requires vault encryption) */
+  syncEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -57,7 +59,27 @@ export const DEFAULT_SETTINGS: Settings = {
   privacyMode: false,
   clipboardClearSeconds: 0,
   backupRemindersEnabled: true,
+  syncEnabled: false,
 };
+
+export interface SyncEnvelopeMeta {
+  version: 1;
+  updatedAt: number;
+  revisionId: string;
+  kdf: 'PBKDF2-SHA256';
+  iterations: number;
+  salt: string;
+  iv: string;
+  chunkCount: number;
+  ciphertextLength: number;
+}
+
+export interface SyncStatus {
+  lastSyncedAt: number | null;
+  lastRevisionId: string | null;
+  lastError: string | null;
+  bytesUsed: number;
+}
 
 export interface BackupMeta {
   /** Timestamp (ms) of the last full backup export */
