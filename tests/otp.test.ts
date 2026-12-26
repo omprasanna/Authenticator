@@ -3,10 +3,12 @@ import { encodeBase32 } from '../src/core/base32';
 import {
   formatMaskedOtpDisplay,
   formatOtpDisplay,
+  generateAccountCode,
   generateHOTP,
   generateSteamCode,
   generateTOTP,
 } from '../src/core/otp';
+import type { Account } from '../src/core/types';
 
 // RFC 4226 / RFC 6238 standard test secrets
 const SECRET_20 = encodeBase32(new TextEncoder().encode('12345678901234567890'));
@@ -75,5 +77,43 @@ describe('Steam Guard & Formatting', () => {
     expect(formatMaskedOtpDisplay('12345678', 'totp')).toBe('•••• ••••');
     expect(formatMaskedOtpDisplay('K7M9P', 'steam')).toBe('•••••');
     expect(formatMaskedOtpDisplay('------', 'totp')).toBe('••• •••');
+  });
+
+  it('applies timeOffsetSeconds to TOTP and Steam codes and ignores it for HOTP', async () => {
+    const baseMs = 1_700_000_010_000;
+    const totpAcc: Account = {
+      id: 't1',
+      type: 'totp',
+      issuer: 'GitHub',
+      label: 'dev@example.com',
+      secret: SECRET_20,
+      algorithm: 'SHA-1',
+      digits: 6,
+      period: 30,
+      counter: 0,
+      domains: [],
+      folder: '',
+      pinned: false,
+      order: 0,
+      createdAt: 1,
+    };
+
+    const shifted = await generateAccountCode(totpAcc, baseMs, false, 30);
+    const futureDirect = await generateAccountCode(totpAcc, baseMs + 30_000, false, 0);
+    expect(shifted.code).toBe(futureDirect.code);
+
+    const backShifted = await generateAccountCode(totpAcc, baseMs + 30_000, false, -30);
+    const nowDirect = await generateAccountCode(totpAcc, baseMs, false, 0);
+    expect(backShifted.code).toBe(nowDirect.code);
+
+    const steamAcc: Account = { ...totpAcc, type: 'steam', digits: 5 };
+    const steamShifted = await generateAccountCode(steamAcc, baseMs, false, 30);
+    const steamFuture = await generateAccountCode(steamAcc, baseMs + 30_000, false, 0);
+    expect(steamShifted.code).toBe(steamFuture.code);
+
+    const hotpAcc: Account = { ...totpAcc, type: 'hotp', counter: 3 };
+    const hotpBase = await generateAccountCode(hotpAcc, baseMs, false, 0);
+    const hotpShifted = await generateAccountCode(hotpAcc, baseMs, false, 120);
+    expect(hotpShifted.code).toBe(hotpBase.code);
   });
 });

@@ -525,7 +525,12 @@ async function runTabOtpAction(options: {
       return;
     }
 
-    const { code, remainingSeconds } = await generateAccountCode(decision.account);
+    const { code, remainingSeconds } = await generateAccountCode(
+      decision.account,
+      Date.now(),
+      false,
+      state.settings.timeOffsetSeconds,
+    );
 
     if (options.mode === 'fill') {
       const result = await autofillCodeInTab(options.tabId, code, {

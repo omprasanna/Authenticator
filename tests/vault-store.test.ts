@@ -234,6 +234,7 @@ describe('settings persistence', () => {
     expect(emptyDefaults.privacyMode).toBe(false);
     expect(emptyDefaults.clipboardClearSeconds).toBe(0);
     expect(emptyDefaults.compactMode).toBe(false);
+    expect(emptyDefaults.timeOffsetSeconds).toBe(0);
 
     local.store.set('authenticator_settings_v1', {
       theme: 'dark',
@@ -251,6 +252,7 @@ describe('settings persistence', () => {
       backupRemindersEnabled: true,
       syncEnabled: false,
       compactMode: false,
+      timeOffsetSeconds: 0,
     });
   });
 
@@ -262,6 +264,7 @@ describe('settings persistence', () => {
       privacyMode: true,
       clipboardClearSeconds: -1,
       compactMode: true,
+      timeOffsetSeconds: 15,
     });
 
     expect(updated).toEqual({
@@ -273,15 +276,18 @@ describe('settings persistence', () => {
       backupRemindersEnabled: true,
       syncEnabled: false,
       compactMode: true,
+      timeOffsetSeconds: 15,
     });
 
-    const updatedFixed = await saveSettings({ clipboardClearSeconds: 30 });
+    const updatedFixed = await saveSettings({ clipboardClearSeconds: 30, timeOffsetSeconds: 999 });
     expect(updatedFixed.clipboardClearSeconds).toBe(30);
+    expect(updatedFixed.timeOffsetSeconds).toBe(300);
 
     const reloaded = await getSettings();
     expect(reloaded.privacyMode).toBe(true);
     expect(reloaded.clipboardClearSeconds).toBe(30);
     expect(reloaded.compactMode).toBe(true);
+    expect(reloaded.timeOffsetSeconds).toBe(300);
     expect(reloaded.theme).toBe('light');
     expect(reloaded.autoLockMinutes).toBe(5);
   });

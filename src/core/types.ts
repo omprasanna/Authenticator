@@ -54,6 +54,8 @@ export interface Settings {
   syncEnabled: boolean;
   /** Use a tighter single-line row layout in the popup for large vaults */
   compactMode: boolean;
+  /** Manual clock offset in seconds applied to TOTP/Steam generation (-300 to +300) */
+  timeOffsetSeconds: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -65,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   backupRemindersEnabled: true,
   syncEnabled: false,
   compactMode: false,
+  timeOffsetSeconds: 0,
 };
 
 export interface SyncEnvelopeMeta {

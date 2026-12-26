@@ -11,6 +11,7 @@ import {
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { resolvePopupShortcut, stepSelectionIndex } from '../core/keyboard-nav';
 import { generateAccountCode, type GeneratedCodeInfo } from '../core/otp';
+import { formatTimeOffset } from '../core/vault-health';
 import { parseScannedQrPayload } from '../core/qr-decode';
 import {
   DEFAULT_SETTINGS,
@@ -235,7 +236,12 @@ export function App() {
       const entries = await Promise.all(
         accounts.map(async (acc) => {
           try {
-            const info = await generateAccountCode(acc, now, settings.showNextCode);
+            const info = await generateAccountCode(
+              acc,
+              now,
+              settings.showNextCode,
+              settings.timeOffsetSeconds,
+            );
             return [acc.id, info] as const;
           } catch {
             return [
@@ -264,7 +270,7 @@ export function App() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [accounts, locked, settings.showNextCode]);
+  }, [accounts, locked, settings.showNextCode, settings.timeOffsetSeconds]);
 
   // Keyboard shortcut: "/" focuses search (replaced with full nav handler below)
   const folders = useMemo(() => {
@@ -616,6 +622,14 @@ export function App() {
   async function openBackupPage(): Promise<void> {
     try {
       await ext.tabs.create({ url: ext.runtime.getURL('options/index.html#backup') });
+    } catch {
+      openOptionsPage();
+    }
+  }
+
+  async function openHealthPage(): Promise<void> {
+    try {
+      await ext.tabs.create({ url: ext.runtime.getURL('options/index.html#health') });
     } catch {
       openOptionsPage();
     }
@@ -1092,6 +1106,16 @@ export function App() {
             : 'Local Vault'}
         </span>
         <div className="footer-links">
+          {!locked && settings.timeOffsetSeconds !== 0 && (
+            <button
+              type="button"
+              className="footer-link"
+              title="Manual TOTP clock offset is active — click to adjust"
+              onClick={() => void openHealthPage()}
+            >
+              Clock {formatTimeOffset(settings.timeOffsetSeconds)}
+            </button>
+          )}
           {!locked && trash.length > 0 && (
             <button type="button" className="footer-link" onClick={() => void openTrashPage()}>
               Trash ({trash.length})

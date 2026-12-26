@@ -1,5 +1,6 @@
 import { decodeBase32 } from './base32';
 import type { Account, OtpAlgorithm } from './types';
+import { applyTimeOffset } from './vault-health';
 
 const STEAM_ALPHABET = '23456789BCDFGHJKMNPQRTVWXY';
 
@@ -120,6 +121,7 @@ export async function generateAccountCode(
   account: Account,
   timestampMs = Date.now(),
   includeNext = false,
+  timeOffsetSeconds = 0,
 ): Promise<GeneratedCodeInfo> {
   if (account.type === 'hotp') {
     const code = await generateHOTP(
@@ -136,29 +138,30 @@ export async function generateAccountCode(
     };
   }
 
+  const effectiveMs = applyTimeOffset(timestampMs, timeOffsetSeconds);
   const period = account.period > 0 ? account.period : 30;
-  const epochSec = timestampMs / 1000;
+  const epochSec = effectiveMs / 1000;
   const elapsed = epochSec % period;
   const remainingSeconds = Math.ceil(period - elapsed);
   const progress = Math.max(0, Math.min(1, (period - elapsed) / period));
 
   if (account.type === 'steam') {
-    const code = await generateSteamCode(account.secret, timestampMs, period);
+    const code = await generateSteamCode(account.secret, effectiveMs, period);
     const nextCode = includeNext
-      ? await generateSteamCode(account.secret, timestampMs + period * 1000, period)
+      ? await generateSteamCode(account.secret, effectiveMs + period * 1000, period)
       : undefined;
     return { code, nextCode, remainingSeconds, period, progress };
   }
 
   const code = await generateTOTP(account.secret, {
-    timestampMs,
+    timestampMs: effectiveMs,
     period,
     digits: account.digits,
     algorithm: account.algorithm,
   });
   const nextCode = includeNext
     ? await generateTOTP(account.secret, {
-        timestampMs: timestampMs + period * 1000,
+        timestampMs: effectiveMs + period * 1000,
         period,
         digits: account.digits,
         algorithm: account.algorithm,

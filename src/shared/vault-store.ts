@@ -26,6 +26,7 @@ import {
   softDeleteAccountFromVault,
   softDeleteAccountsFromVault,
 } from '../core/trash';
+import { clampTimeOffsetSeconds } from '../core/vault-health';
 import {
   DEFAULT_SETTINGS,
   type Account,
@@ -191,12 +192,21 @@ export async function getSettings(): Promise<Settings> {
   return {
     ...DEFAULT_SETTINGS,
     ...(raw ?? {}),
+    timeOffsetSeconds: clampTimeOffsetSeconds(
+      raw?.timeOffsetSeconds ?? DEFAULT_SETTINGS.timeOffsetSeconds,
+    ),
   };
 }
 
 export async function saveSettings(partial: Partial<Settings>): Promise<Settings> {
   const current = await getSettings();
-  const next: Settings = { ...current, ...partial };
+  const next: Settings = {
+    ...current,
+    ...partial,
+    timeOffsetSeconds: clampTimeOffsetSeconds(
+      partial.timeOffsetSeconds ?? current.timeOffsetSeconds,
+    ),
+  };
   await storageLocalSet({ [SETTINGS_KEY]: next });
   await scheduleAutoLock(next.autoLockMinutes);
   return next;

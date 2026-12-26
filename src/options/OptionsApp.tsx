@@ -45,6 +45,14 @@ import {
 } from '../core/sync-chunks';
 import { getDaysRemainingInTrash } from '../core/trash';
 import {
+  MAX_TIME_OFFSET_SECONDS,
+  MIN_TIME_OFFSET_SECONDS,
+  analyzeVaultHealth,
+  applyTimeOffset,
+  clampTimeOffsetSeconds,
+  formatTimeOffset,
+} from '../core/vault-health';
+import {
   DEFAULT_SETTINGS,
   type Account,
   type BackupMeta,
@@ -58,6 +66,7 @@ import { AccountAvatar } from '../shared/AccountAvatar';
 import { ext, sendRuntimeMessage } from '../shared/browser';
 import { clearFaviconCache, loadFaviconCache } from '../shared/favicon-store';
 import {
+  HeartPulseIcon,
   LockIcon,
   PrinterIcon,
   QrIcon,
@@ -97,12 +106,17 @@ import {
   wipeVault,
 } from '../shared/vault-store';
 
-type Section = 'security' | 'backup' | 'appearance' | 'accounts' | 'trash';
+type Section = 'security' | 'backup' | 'appearance' | 'accounts' | 'health' | 'trash';
 
 function sectionFromHash(hash: string): Section {
   if (hash === '#trash') return 'trash';
   if (hash === '#backup') return 'backup';
+  if (hash === '#health') return 'health';
   return 'security';
+}
+
+function formatUtcClock(ms: number): string {
+  return `${new Date(ms).toISOString().slice(11, 19)} UTC`;
 }
 
 function downloadTextFile(filename: string, content: string, mime = 'application/json'): void {
@@ -148,6 +162,8 @@ export function OptionsApp() {
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [faviconCache, setFaviconCache] = useState<FaviconCacheMap>({});
+  const [clockNowMs, setClockNowMs] = useState(() => Date.now());
+  const [offsetDraft, setOffsetDraft] = useState('0');
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   );
@@ -271,6 +287,28 @@ export function OptionsApp() {
   const someVisibleSelected =
     visibleSelectedCount > 0 && visibleSelectedCount < visibleManagerAccounts.length;
 
+  const healthReport = useMemo(
+    () =>
+      analyzeVaultHealth({
+        accounts,
+        encrypted,
+        backupMeta,
+        timeOffsetSeconds: settings.timeOffsetSeconds,
+      }),
+    [accounts, encrypted, backupMeta, settings.timeOffsetSeconds],
+  );
+
+  useEffect(() => {
+    setOffsetDraft(String(settings.timeOffsetSeconds));
+  }, [settings.timeOffsetSeconds]);
+
+  useEffect(() => {
+    if (section !== 'health' || locked) return;
+    setClockNowMs(Date.now());
+    const id = setInterval(() => setClockNowMs(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [section, locked]);
+
   useEffect(() => {
     if (section !== 'accounts' || locked || cleanBulkIds.size === 0) {
       setConfirmBulkDelete(false);
@@ -322,7 +360,11 @@ export function OptionsApp() {
     mq.addEventListener('change', onChange);
 
     const onHashChange = () => {
-      if (window.location.hash === '#trash' || window.location.hash === '#backup') {
+      if (
+        window.location.hash === '#trash' ||
+        window.location.hash === '#backup' ||
+        window.location.hash === '#health'
+      ) {
         setSection(sectionFromHash(window.location.hash));
       }
     };
@@ -764,6 +806,28 @@ export function OptionsApp() {
     }
   }
 
+  function jumpToAccountsWithSelection(ids: string[], message: string): void {
+    setBulkSearch('');
+    setBulkFolderFilter('ALL');
+    setBulkSelectedIds(new Set(ids));
+    setConfirmBulkDelete(false);
+    setSection('accounts');
+    setNotice({ type: 'warning', text: message });
+  }
+
+  async function handleApplyTimeOffset(rawSeconds: number): Promise<void> {
+    const clamped = clampTimeOffsetSeconds(rawSeconds);
+    await handleUpdateSettings({ timeOffsetSeconds: clamped });
+    setOffsetDraft(String(clamped));
+    setNotice({
+      type: 'success',
+      text:
+        clamped === 0
+          ? 'TOTP clock offset reset to 0s (using device UTC).'
+          : `TOTP clock offset set to ${formatTimeOffset(clamped)}.`,
+    });
+  }
+
   async function handleDeletePermanently(id: string, issuer: string): Promise<void> {
     const nextTrash = await deleteTrashedAccountPermanently(id);
     setTrash(nextTrash);
@@ -1045,6 +1109,13 @@ export function OptionsApp() {
               onClick={() => setSection('accounts')}
             >
               <QrIcon size={15} /> Accounts ({accounts.length})
+            </button>
+            <button
+              type="button"
+              className={`nav-btn${section === 'health' ? ' active' : ''}`}
+              onClick={() => setSection('health')}
+            >
+              <HeartPulseIcon size={15} /> Vault Health{healthReport.issueCount > 0 ? ` (${healthReport.issueCount})` : ''}
             </button>
             <button
               type="button"
@@ -2128,6 +2199,308 @@ export function OptionsApp() {
                 </div>
               </>
             )}
+
+            {section === 'health' && (() => {
+              const adjustedNowMs = applyTimeOffset(clockNowMs, settings.timeOffsetSeconds);
+              const totpWindowRemaining = Math.ceil(30 - ((adjustedNowMs / 1000) % 30));
+              const duplicateIds = Array.from(
+                new Set(
+                  healthReport.duplicateSecretGroups.flatMap((g) => g.accounts.map((a) => a.id)),
+                ),
+              );
+              const unmappedIds = healthReport.unmappedDomainAccounts.map((a) => a.id);
+              const exhaustedIds = healthReport.exhaustedRecoveryAccounts.map((a) => a.id);
+              const hasBackupIssue = healthReport.backupMissing || healthReport.backupOutdated;
+
+              return (
+                <>
+                  <div className="card">
+                    <div className="card-header-row" style={{ marginBottom: 14 }}>
+                      <div>
+                        <h2>Vault Health Check</h2>
+                        <p className="card-desc" style={{ marginBottom: 0 }}>
+                          100% local audit of your accounts, backups, and security posture. No data leaves your browser.
+                        </p>
+                      </div>
+                      <span
+                        className={`badge-pill${healthReport.issueCount === 0 ? ' encrypted' : ' warning'}`}
+                      >
+                        {healthReport.issueCount === 0
+                          ? 'All checks passed'
+                          : `${healthReport.issueCount} ${healthReport.issueCount === 1 ? 'issue' : 'issues'} found`}
+                      </span>
+                    </div>
+
+                    <div className="health-list">
+                      <div className={`health-item${healthReport.unencryptedVault ? ' warn' : ' ok'}`}>
+                        <div className="health-item-main">
+                          <div>
+                            <strong>Vault Encryption</strong>
+                            <small>
+                              {accounts.length === 0
+                                ? 'No accounts stored yet.'
+                                : encrypted
+                                  ? 'Protected with AES-256-GCM master passphrase.'
+                                  : 'Accounts are stored unencrypted on this device.'}
+                            </small>
+                          </div>
+                          {healthReport.unencryptedVault ? (
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '5px 10px', fontSize: 12 }}
+                              onClick={() => setSection('security')}
+                            >
+                              Enable Encryption
+                            </button>
+                          ) : (
+                            <span className="badge-pill encrypted">OK</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className={`health-item${hasBackupIssue ? ' warn' : ' ok'}`}>
+                        <div className="health-item-main">
+                          <div>
+                            <strong>Backup Status</strong>
+                            <small>
+                              {accounts.length === 0
+                                ? 'No accounts to back up yet.'
+                                : healthReport.backupMissing
+                                  ? 'You have never exported a full vault backup.'
+                                  : healthReport.backupOutdated
+                                    ? `${Math.max(1, healthReport.changesSinceBackup)} change(s) since last backup (${formatBackupAge(backupMeta.lastBackupAt)}).`
+                                    : `Last full backup ${formatBackupAge(backupMeta.lastBackupAt)}.`}
+                            </small>
+                          </div>
+                          {hasBackupIssue ? (
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '5px 10px', fontSize: 12 }}
+                              onClick={() => setSection('backup')}
+                            >
+                              Open Backup
+                            </button>
+                          ) : (
+                            <span className="badge-pill encrypted">OK</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div
+                        className={`health-item${healthReport.duplicateSecretGroups.length > 0 ? ' warn' : ' ok'}`}
+                      >
+                        <div className="health-item-main">
+                          <div>
+                            <strong>Duplicate Secrets</strong>
+                            <small>
+                              {healthReport.duplicateSecretGroups.length === 0
+                                ? 'No duplicate Base32 secrets detected.'
+                                : `${healthReport.duplicateSecretGroups.length} secret(s) shared across ${duplicateIds.length} accounts.`}
+                            </small>
+                          </div>
+                          {duplicateIds.length > 0 ? (
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '5px 10px', fontSize: 12 }}
+                              onClick={() =>
+                                jumpToAccountsWithSelection(
+                                  duplicateIds,
+                                  `Selected ${duplicateIds.length} account(s) sharing duplicate secrets.`,
+                                )
+                              }
+                            >
+                              Select Duplicates
+                            </button>
+                          ) : (
+                            <span className="badge-pill encrypted">OK</span>
+                          )}
+                        </div>
+                        {healthReport.duplicateSecretGroups.length > 0 && (
+                          <div className="health-sublist">
+                            {healthReport.duplicateSecretGroups.map((group, idx) => (
+                              <div key={group.accounts.map((a) => a.id).join(',')}>
+                                <strong>Group {idx + 1}:</strong>{' '}
+                                {group.accounts.map((a) => `${a.issuer} (${a.label})`).join(' · ')}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div
+                        className={`health-item${healthReport.unmappedDomainAccounts.length > 0 ? ' warn' : ' ok'}`}
+                      >
+                        <div className="health-item-main">
+                          <div>
+                            <strong>Autofill Domain Mapping</strong>
+                            <small>
+                              {healthReport.unmappedDomainAccounts.length === 0
+                                ? 'All accounts have explicit or auto-matched website domains.'
+                                : `${healthReport.unmappedDomainAccounts.length} account(s) have no mapped domain for smart matching and autofill.`}
+                            </small>
+                          </div>
+                          {unmappedIds.length > 0 ? (
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '5px 10px', fontSize: 12 }}
+                              onClick={() =>
+                                jumpToAccountsWithSelection(
+                                  unmappedIds,
+                                  `Selected ${unmappedIds.length} account(s) with no mapped domain. Use Add Domains below to map them.`,
+                                )
+                              }
+                            >
+                              Select Unmapped
+                            </button>
+                          ) : (
+                            <span className="badge-pill encrypted">OK</span>
+                          )}
+                        </div>
+                        {healthReport.unmappedDomainAccounts.length > 0 && (
+                          <div className="health-sublist">
+                            <span>
+                              {healthReport.unmappedDomainAccounts
+                                .map((a) => `${a.issuer} (${a.label})`)
+                                .join(' · ')}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className={`health-item${exhaustedIds.length > 0 ? ' warn' : ' ok'}`}>
+                        <div className="health-item-main">
+                          <div>
+                            <strong>Recovery Codes</strong>
+                            <small>
+                              {exhaustedIds.length > 0
+                                ? `${exhaustedIds.length} account(s) have used all saved recovery codes — regenerate fresh ones soon.`
+                                : healthReport.withRecoveryCount > 0
+                                  ? `${healthReport.withRecoveryCount} of ${accounts.length} account(s) have unused recovery codes stored inside the vault.`
+                                  : 'No recovery codes stored yet. Click the key icon on any account in the popup to save backup codes.'}
+                            </small>
+                          </div>
+                          {exhaustedIds.length > 0 ? (
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '5px 10px', fontSize: 12 }}
+                              onClick={() =>
+                                jumpToAccountsWithSelection(
+                                  exhaustedIds,
+                                  `Selected ${exhaustedIds.length} account(s) with exhausted recovery codes.`,
+                                )
+                              }
+                            >
+                              Select Affected
+                            </button>
+                          ) : (
+                            <span className={`badge-pill${healthReport.withRecoveryCount > 0 ? ' encrypted' : ''}`}>
+                              {healthReport.withRecoveryCount > 0 ? 'OK' : 'Optional'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="card">
+                    <h2>Clock &amp; Time-Drift Offset (TOTP)</h2>
+                    <p className="card-desc">
+                      TOTP codes depend on UTC time (your time zone does not affect codes). If a computer clock is slightly skewed and 2FA codes are rejected, apply a manual offset here between {MIN_TIME_OFFSET_SECONDS}s and +{MAX_TIME_OFFSET_SECONDS}s. No external network call is made.
+                    </p>
+
+                    <div className="clock-grid">
+                      <div className="clock-box">
+                        <div className="clock-box-label">Device UTC</div>
+                        <div className="clock-value">{formatUtcClock(clockNowMs)}</div>
+                        <div className="clock-meta">Unadjusted system clock</div>
+                      </div>
+                      <div className="clock-box">
+                        <div className="clock-box-label">Adjusted TOTP UTC</div>
+                        <div className="clock-value">{formatUtcClock(adjustedNowMs)}</div>
+                        <div className="clock-meta">
+                          Offset: <strong>{formatTimeOffset(settings.timeOffsetSeconds)}</strong> · {totpWindowRemaining}s left in 30s window
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="offset-presets">
+                      {[-30, -5, -1].map((delta) => (
+                        <button
+                          key={delta}
+                          type="button"
+                          className="btn"
+                          disabled={settings.timeOffsetSeconds <= MIN_TIME_OFFSET_SECONDS}
+                          onClick={() =>
+                            void handleApplyTimeOffset(settings.timeOffsetSeconds + delta)
+                          }
+                        >
+                          {delta}s
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={settings.timeOffsetSeconds === 0}
+                        onClick={() => void handleApplyTimeOffset(0)}
+                      >
+                        Reset (0s)
+                      </button>
+                      {[1, 5, 30].map((delta) => (
+                        <button
+                          key={delta}
+                          type="button"
+                          className="btn"
+                          disabled={settings.timeOffsetSeconds >= MAX_TIME_OFFSET_SECONDS}
+                          onClick={() =>
+                            void handleApplyTimeOffset(settings.timeOffsetSeconds + delta)
+                          }
+                        >
+                          +{delta}s
+                        </button>
+                      ))}
+                    </div>
+
+                    <form
+                      className="offset-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const parsed = Number(offsetDraft);
+                        if (offsetDraft.trim() === '' || !Number.isFinite(parsed)) {
+                          setNotice({
+                            type: 'error',
+                            text: 'Enter a valid number of seconds.',
+                          });
+                          return;
+                        }
+                        void handleApplyTimeOffset(parsed);
+                      }}
+                    >
+                      <label htmlFor="time-offset-input" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                        Manual offset (seconds):
+                      </label>
+                      <input
+                        id="time-offset-input"
+                        type="number"
+                        className="input"
+                        min={MIN_TIME_OFFSET_SECONDS}
+                        max={MAX_TIME_OFFSET_SECONDS}
+                        step={1}
+                        value={offsetDraft}
+                        onChange={(e) => setOffsetDraft(e.target.value)}
+                      />
+                      <button type="submit" className="btn btn-primary">
+                        Apply Offset
+                      </button>
+                    </form>
+                  </div>
+                </>
+              );
+            })()}
 
             {section === 'trash' && (
               <div className="card">

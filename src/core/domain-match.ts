@@ -136,6 +136,24 @@ export function scoreDomainMatch(account: Account, activeHostname: string | null
 }
 
 /**
+ * Returns true if the account has explicit domains, a known issuer alias,
+ * or a domain-like issuer string that enables smart site matching / autofill.
+ */
+export function hasAutoDomainCoverage(
+  account: Pick<Account, 'issuer' | 'domains'>,
+): boolean {
+  if ((account.domains ?? []).some((d) => Boolean(d.trim()))) {
+    return true;
+  }
+  const issuer = (account.issuer ?? '').trim();
+  if (!issuer) return false;
+  if (Object.prototype.hasOwnProperty.call(ISSUER_DOMAIN_ALIASES, normalizeToken(issuer))) {
+    return true;
+  }
+  return issuer.includes('.') && extractHostname(issuer) !== null;
+}
+
+/**
  * Returns matching accounts for the active hostname, sorted by match strength then order.
  */
 export function getMatchingAccounts(accounts: Account[], activeHostname: string | null): Account[] {
