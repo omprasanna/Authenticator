@@ -5,7 +5,9 @@ import {
   permanentlyDeleteFromTrash,
   pruneExpiredTrash,
   restoreAccountFromTrash,
+  restoreAccountsFromTrash,
   softDeleteAccountFromVault,
+  softDeleteAccountsFromVault,
 } from '../src/core/trash';
 import type { Account, TrashedAccount } from '../src/core/types';
 
@@ -107,5 +109,35 @@ describe('trash helpers', () => {
 
     expect(permanentlyDeleteFromTrash([t1, t2], '1')).toEqual([t2]);
     expect(permanentlyDeleteFromTrash([t1, t2], 'missing')).toEqual([t1, t2]);
+  });
+
+  it('soft-deletes and restores multiple accounts atomically, handling collisions and expired trash', () => {
+    const a = makeAccount('a', 'Alpha');
+    const b = makeAccount('b', 'Beta');
+    const c = makeAccount('c', 'Gamma');
+    const expired: TrashedAccount = {
+      account: makeAccount('old'),
+      deletedAt: now - TRASH_RETENTION_MS - 10,
+    };
+
+    const deleted = softDeleteAccountsFromVault([a, b, c], [expired], ['a', 'c', 'missing'], now);
+    expect(deleted.removed.map((x) => x.id)).toEqual(['a', 'c']);
+    expect(deleted.accounts.map((x) => x.id)).toEqual(['b']);
+    expect(deleted.trash.map((t) => t.account.id)).toEqual(['a', 'c']);
+
+    // Restoring when one ID already exists regenerates only the colliding ID
+    const colliding = makeAccount('a', 'ExistingAlpha');
+    const restored = restoreAccountsFromTrash(
+      [colliding, b],
+      deleted.trash,
+      ['a', 'c'],
+      now + 1000,
+    );
+    expect(restored.trash).toEqual([]);
+    expect(restored.restored).toHaveLength(2);
+    expect(restored.restored[0].id).not.toBe('a');
+    expect(restored.restored[0].issuer).toBe('Alpha');
+    expect(restored.restored[1].id).toBe('c');
+    expect(restored.accounts).toHaveLength(4);
   });
 });

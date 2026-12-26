@@ -15,6 +15,13 @@ import {
   type ExportScope,
 } from '../core/export-selection';
 import {
+  UNCAT_FOLDER_FILTER,
+  bulkAddDomains,
+  bulkMoveToFolder,
+  filterAccountsForManager,
+  parseDomainsInput,
+} from '../core/bulk-actions';
+import {
   FAVICON_CACHE_KEY,
   resolveFaviconForAccount,
   type FaviconCacheMap,
@@ -77,11 +84,13 @@ import {
   loadVaultState,
   lockVault,
   moveAccountToTrash,
+  moveAccountsToTrash,
   mutateAccounts,
   pullVaultFromSync,
   pushVaultToSync,
   recordVaultBackup,
   restoreTrashedAccount,
+  restoreTrashedAccounts,
   saveSettings,
   touchVaultActivity,
   unlockVault,
@@ -131,6 +140,12 @@ export function OptionsApp() {
   const [exportFolder, setExportFolder] = useState('');
   const [selectedExportIds, setSelectedExportIds] = useState<Set<string>>(() => new Set());
   const [exportPickerFilter, setExportPickerFilter] = useState('');
+  const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkSearch, setBulkSearch] = useState('');
+  const [bulkFolderFilter, setBulkFolderFilter] = useState<string>('ALL');
+  const [bulkFolderInput, setBulkFolderInput] = useState('');
+  const [bulkDomainsInput, setBulkDomainsInput] = useState('');
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [faviconCache, setFaviconCache] = useState<FaviconCacheMap>({});
   const [systemDark, setSystemDark] = useState(
@@ -140,7 +155,7 @@ export function OptionsApp() {
   const [notice, setNotice] = useState<{
     type: 'success' | 'error' | 'warning';
     text: string;
-    undoAccountId?: string;
+    undoAccountIds?: string[];
   } | null>(null);
 
   // Unlock form
@@ -223,6 +238,45 @@ export function OptionsApp() {
     return next;
   }, [accounts, selectedExportIds]);
 
+  const cleanBulkIds = useMemo(() => {
+    const liveAccountIds = new Set(accounts.map((a) => a.id));
+    const next = new Set<string>();
+    for (const id of bulkSelectedIds) {
+      if (liveAccountIds.has(id)) next.add(id);
+    }
+    return next;
+  }, [accounts, bulkSelectedIds]);
+
+  const effectiveBulkFolderFilter =
+    bulkFolderFilter === 'ALL' ||
+    (bulkFolderFilter === UNCAT_FOLDER_FILTER &&
+      hasUncategorizedExport &&
+      exportFolders.length > 0) ||
+    exportFolders.includes(bulkFolderFilter)
+      ? bulkFolderFilter
+      : 'ALL';
+
+  const visibleManagerAccounts = useMemo(
+    () => filterAccountsForManager(accounts, bulkSearch, effectiveBulkFolderFilter),
+    [accounts, bulkSearch, effectiveBulkFolderFilter],
+  );
+
+  const visibleSelectedCount = useMemo(
+    () => visibleManagerAccounts.reduce((n, a) => n + (cleanBulkIds.has(a.id) ? 1 : 0), 0),
+    [visibleManagerAccounts, cleanBulkIds],
+  );
+  const hiddenSelectedCount = cleanBulkIds.size - visibleSelectedCount;
+  const allVisibleSelected =
+    visibleManagerAccounts.length > 0 && visibleSelectedCount === visibleManagerAccounts.length;
+  const someVisibleSelected =
+    visibleSelectedCount > 0 && visibleSelectedCount < visibleManagerAccounts.length;
+
+  useEffect(() => {
+    if (section !== 'accounts' || locked || cleanBulkIds.size === 0) {
+      setConfirmBulkDelete(false);
+    }
+  }, [section, locked, cleanBulkIds.size]);
+
   const exportScope: ExportScope = useMemo(
     () =>
       effectiveExportMode === 'folder'
@@ -252,6 +306,12 @@ export function OptionsApp() {
       setExportFolder('');
       setSelectedExportIds(new Set());
       setExportPickerFilter('');
+      setBulkSelectedIds(new Set());
+      setBulkSearch('');
+      setBulkFolderFilter('ALL');
+      setBulkFolderInput('');
+      setBulkDomainsInput('');
+      setConfirmBulkDelete(false);
     }
   }, [locked, exportAccounts.length]);
 
@@ -551,7 +611,7 @@ export function OptionsApp() {
       setNotice({
         type: 'success',
         text: `Moved ${res.removed.issuer} to Trash (kept for 30 days).`,
-        undoAccountId: res.removed.id,
+        undoAccountIds: [res.removed.id],
       });
     }
   }
@@ -569,6 +629,137 @@ export function OptionsApp() {
       setNotice({
         type: 'warning',
         text: 'Account is no longer in Trash.',
+      });
+    }
+  }
+
+  async function handleUndoTrash(ids: string[]): Promise<void> {
+    if (ids.length === 1) {
+      await handleRestoreFromTrash(ids[0]);
+      return;
+    }
+    const res = await restoreTrashedAccounts(ids);
+    setAccounts(res.accounts);
+    setTrash(res.trash);
+    if (res.restored.length > 0) {
+      setNotice({
+        type: 'success',
+        text: `Restored ${res.restored.length} account(s) to your vault.`,
+      });
+    } else {
+      setNotice({
+        type: 'warning',
+        text: 'Those accounts are no longer in Trash.',
+      });
+    }
+  }
+
+  function handleToggleSelectAllVisible(): void {
+    setBulkSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const acc of visibleManagerAccounts) next.delete(acc.id);
+      } else {
+        for (const acc of visibleManagerAccounts) next.add(acc.id);
+      }
+      return next;
+    });
+  }
+
+  function handleToggleSelectAccount(id: string): void {
+    setBulkSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function handleBulkMoveFolder(e?: FormEvent): Promise<void> {
+    e?.preventDefault();
+    if (cleanBulkIds.size === 0) return;
+    let changedCount = 0;
+    const updated = await mutateAccounts((latest) => {
+      const res = bulkMoveToFolder(latest, cleanBulkIds, bulkFolderInput);
+      changedCount = res.changedCount;
+      return res.accounts;
+    });
+    setAccounts(updated);
+    const target = bulkFolderInput.trim();
+    setBulkFolderInput('');
+    if (changedCount === 0) {
+      setNotice({
+        type: 'warning',
+        text: target
+          ? `Selected account(s) are already in "${target}".`
+          : 'Selected account(s) already have no folder.',
+      });
+    } else {
+      setNotice({
+        type: 'success',
+        text: target
+          ? `Moved ${changedCount} account(s) to folder "${target}".`
+          : `Cleared folder for ${changedCount} account(s).`,
+      });
+    }
+  }
+
+  async function handleBulkAddDomains(e?: FormEvent): Promise<void> {
+    e?.preventDefault();
+    if (cleanBulkIds.size === 0) return;
+    const parsedDomains = parseDomainsInput(bulkDomainsInput);
+    if (parsedDomains.length === 0) {
+      setNotice({ type: 'warning', text: 'Enter one or more valid domains separated by commas.' });
+      return;
+    }
+    let changedCount = 0;
+    const updated = await mutateAccounts((latest) => {
+      const res = bulkAddDomains(latest, cleanBulkIds, bulkDomainsInput);
+      changedCount = res.changedCount;
+      return res.accounts;
+    });
+    setAccounts(updated);
+    setBulkDomainsInput('');
+    if (changedCount === 0) {
+      setNotice({
+        type: 'warning',
+        text: `Selected account(s) already include ${parsedDomains.join(', ')}.`,
+      });
+    } else {
+      setNotice({
+        type: 'success',
+        text: `Added ${parsedDomains.join(', ')} to ${changedCount} account(s).`,
+      });
+    }
+  }
+
+  function handleBulkExportSelected(): void {
+    if (cleanBulkIds.size === 0) return;
+    const count = cleanBulkIds.size;
+    setMigrationQrUrl('');
+    setExportMode('selected');
+    setSelectedExportIds(new Set(cleanBulkIds));
+    setExportPickerFilter('');
+    setSection('backup');
+    setNotice({
+      type: 'success',
+      text: `Pre-selected ${count} account(s) for export below.`,
+    });
+  }
+
+  async function handleBulkMoveToTrash(): Promise<void> {
+    if (cleanBulkIds.size === 0) return;
+    const ids = Array.from(cleanBulkIds);
+    const res = await moveAccountsToTrash(ids);
+    setAccounts(res.accounts);
+    setTrash(res.trash);
+    setBulkSelectedIds(new Set());
+    setConfirmBulkDelete(false);
+    if (res.removed.length > 0) {
+      setNotice({
+        type: 'success',
+        text: `Moved ${res.removed.length} account(s) to Trash (kept for 30 days).`,
+        undoAccountIds: res.removed.map((a) => a.id),
       });
     }
   }
@@ -702,6 +893,12 @@ export function OptionsApp() {
     setExportFolder('');
     setSelectedExportIds(new Set());
     setExportPickerFilter('');
+    setBulkSelectedIds(new Set());
+    setBulkSearch('');
+    setBulkFolderFilter('ALL');
+    setBulkFolderInput('');
+    setBulkDomainsInput('');
+    setConfirmBulkDelete(false);
     setWipeConfirm('');
     setNotice({ type: 'warning', text: 'Vault wiped cleanly.' });
   }
@@ -744,6 +941,12 @@ export function OptionsApp() {
                 setExportFolder('');
                 setSelectedExportIds(new Set());
                 setExportPickerFilter('');
+                setBulkSelectedIds(new Set());
+                setBulkSearch('');
+                setBulkFolderFilter('ALL');
+                setBulkFolderInput('');
+                setBulkDomainsInput('');
+                setConfirmBulkDelete(false);
                 setAccounts([]);
                 setTrash([]);
                 setNotice(null);
@@ -757,15 +960,15 @@ export function OptionsApp() {
 
       {notice && (
         <div
-          className={`alert alert-${notice.type} no-print${notice.undoAccountId ? ' alert-row' : ''}`}
+          className={`alert alert-${notice.type} no-print${notice.undoAccountIds?.length ? ' alert-row' : ''}`}
         >
           <span>{notice.text}</span>
-          {notice.undoAccountId && (
+          {notice.undoAccountIds && notice.undoAccountIds.length > 0 && (
             <button
               type="button"
               className="btn"
               style={{ padding: '4px 10px', fontSize: 12 }}
-              onClick={() => void handleRestoreFromTrash(notice.undoAccountId!)}
+              onClick={() => void handleUndoTrash(notice.undoAccountIds!)}
             >
               Undo
             </button>
@@ -1664,74 +1867,238 @@ export function OptionsApp() {
                       Your vault is empty. Click the Authenticator toolbar icon to scan or add accounts.
                     </p>
                   ) : (
-                    <table className="vault-table">
-                      <thead>
-                        <tr>
-                          <th>Service</th>
-                          <th>Account</th>
-                          <th>Type</th>
-                          <th>Folder</th>
-                          <th>Domains</th>
-                          <th>Recovery</th>
-                          <th />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {accounts.map((acc) => {
-                          const stats = getRecoveryCodeStats(acc.recoveryCodes);
-                          const hasNotes = Boolean(acc.notes?.trim());
-                          return (
-                            <tr key={acc.id}>
-                              <td>
-                                <div className="table-service-cell">
-                                  <AccountAvatar
-                                    account={acc}
-                                    faviconUrl={resolveFaviconForAccount(acc, faviconCache)}
-                                    size={22}
-                                    className="table-avatar"
-                                  />
-                                  <strong>{acc.issuer}</strong>
-                                </div>
-                              </td>
-                              <td>{acc.label}</td>
-                              <td><span className="badge-pill">{acc.type.toUpperCase()}</span></td>
-                              <td>{acc.folder || '—'}</td>
-                              <td>{acc.domains.join(', ') || 'Auto'}</td>
-                              <td>
-                                {stats.total > 0 ? (
-                                  <span
-                                    className="badge-pill"
-                                    style={
-                                      stats.unused === 0
-                                        ? { borderColor: 'var(--warning)', color: 'var(--warning)' }
-                                        : undefined
-                                    }
-                                    title={hasNotes ? `${stats.unused}/${stats.total} unused • Has notes` : undefined}
+                    <>
+                      <div className="accounts-filter-bar">
+                        <input
+                          type="search"
+                          className="input"
+                          placeholder="Filter by service, account, folder, or domain…"
+                          aria-label="Filter stored accounts"
+                          value={bulkSearch}
+                          onChange={(e) => setBulkSearch(e.target.value)}
+                        />
+                        <select
+                          className="select"
+                          aria-label="Filter by folder"
+                          value={effectiveBulkFolderFilter}
+                          onChange={(e) => setBulkFolderFilter(e.target.value)}
+                        >
+                          <option value="ALL">All folders ({accounts.length})</option>
+                          {hasUncategorizedExport && exportFolders.length > 0 && (
+                            <option value={UNCAT_FOLDER_FILTER}>Uncategorized</option>
+                          )}
+                          {exportFolders.map((folder) => (
+                            <option key={folder} value={folder}>
+                              {folder}
+                            </option>
+                          ))}
+                        </select>
+                        {(bulkSearch.trim() || effectiveBulkFolderFilter !== 'ALL') && (
+                          <span className="badge-pill">
+                            {visibleManagerAccounts.length} shown
+                          </span>
+                        )}
+                      </div>
+
+                      {cleanBulkIds.size > 0 && (
+                        <div className="bulk-toolbar" role="region" aria-label="Bulk account actions">
+                          <div className="bulk-toolbar-top">
+                            <strong>
+                              {cleanBulkIds.size} selected
+                              {hiddenSelectedCount > 0 ? ` (${hiddenSelectedCount} hidden by filter)` : ''}
+                            </strong>
+                            <div className="bulk-toolbar-actions">
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: '4px 9px', fontSize: 12 }}
+                                onClick={() => {
+                                  setBulkSelectedIds(new Set());
+                                  setConfirmBulkDelete(false);
+                                }}
+                              >
+                                Clear
+                              </button>
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: '4px 9px', fontSize: 12 }}
+                                onClick={handleBulkExportSelected}
+                              >
+                                Export Selected
+                              </button>
+                              {confirmBulkDelete ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="btn"
+                                    style={{ padding: '4px 9px', fontSize: 12 }}
+                                    onClick={() => setConfirmBulkDelete(false)}
                                   >
-                                    {stats.unused}/{stats.total} left
-                                  </span>
-                                ) : hasNotes ? (
-                                  <span className="badge-pill">Notes</span>
-                                ) : (
-                                  '—'
-                                )}
-                              </td>
-                              <td>
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-danger"
+                                    style={{ padding: '4px 9px', fontSize: 12 }}
+                                    onClick={() => void handleBulkMoveToTrash()}
+                                  >
+                                    Confirm Trash ({cleanBulkIds.size})
+                                  </button>
+                                </>
+                              ) : (
                                 <button
                                   type="button"
-                                  className="btn-icon"
-                                  title="Delete account"
-                                  aria-label={`Delete ${acc.issuer}`}
-                                  onClick={() => void handleDeleteAccount(acc.id)}
+                                  className="btn btn-danger"
+                                  style={{ padding: '4px 9px', fontSize: 12 }}
+                                  onClick={() => setConfirmBulkDelete(true)}
                                 >
-                                  <TrashIcon size={14} />
+                                  <TrashIcon size={13} /> Move to Trash
                                 </button>
-                              </td>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="bulk-toolbar-forms">
+                            <form
+                              className="bulk-inline-form"
+                              onSubmit={(e) => void handleBulkMoveFolder(e)}
+                            >
+                              <input
+                                className="input"
+                                list="bulk-folders-list"
+                                placeholder="Folder name (empty clears)"
+                                aria-label="Target folder for selected accounts"
+                                value={bulkFolderInput}
+                                onChange={(e) => setBulkFolderInput(e.target.value)}
+                              />
+                              <datalist id="bulk-folders-list">
+                                {exportFolders.map((f) => (
+                                  <option key={f} value={f} />
+                                ))}
+                              </datalist>
+                              <button type="submit" className="btn">
+                                Move Folder
+                              </button>
+                            </form>
+
+                            <form
+                              className="bulk-inline-form"
+                              onSubmit={(e) => void handleBulkAddDomains(e)}
+                            >
+                              <input
+                                className="input"
+                                placeholder="Add domains (comma-separated)"
+                                aria-label="Domains to add to selected accounts"
+                                value={bulkDomainsInput}
+                                onChange={(e) => setBulkDomainsInput(e.target.value)}
+                              />
+                              <button type="submit" className="btn">
+                                Add Domains
+                              </button>
+                            </form>
+                          </div>
+                        </div>
+                      )}
+
+                      {visibleManagerAccounts.length === 0 ? (
+                        <p style={{ color: 'var(--text-secondary)', marginBottom: 0 }}>
+                          No accounts match the current filter.
+                        </p>
+                      ) : (
+                        <table className="vault-table">
+                          <thead>
+                            <tr>
+                              <th className="col-check">
+                                <input
+                                  type="checkbox"
+                                  aria-label="Select all visible accounts"
+                                  checked={allVisibleSelected}
+                                  ref={(el) => {
+                                    if (el) el.indeterminate = someVisibleSelected;
+                                  }}
+                                  onChange={handleToggleSelectAllVisible}
+                                />
+                              </th>
+                              <th>Service</th>
+                              <th>Account</th>
+                              <th>Type</th>
+                              <th>Folder</th>
+                              <th>Domains</th>
+                              <th>Recovery</th>
+                              <th />
                             </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                          </thead>
+                          <tbody>
+                            {visibleManagerAccounts.map((acc) => {
+                              const stats = getRecoveryCodeStats(acc.recoveryCodes);
+                              const hasNotes = Boolean(acc.notes?.trim());
+                              const isSelected = cleanBulkIds.has(acc.id);
+                              return (
+                                <tr
+                                  key={acc.id}
+                                  className={isSelected ? 'selected-row' : undefined}
+                                >
+                                  <td className="col-check">
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`Select ${acc.issuer} (${acc.label})`}
+                                      checked={isSelected}
+                                      onChange={() => handleToggleSelectAccount(acc.id)}
+                                    />
+                                  </td>
+                                  <td>
+                                    <div className="table-service-cell">
+                                      <AccountAvatar
+                                        account={acc}
+                                        faviconUrl={resolveFaviconForAccount(acc, faviconCache)}
+                                        size={22}
+                                        className="table-avatar"
+                                      />
+                                      <strong>{acc.issuer}</strong>
+                                    </div>
+                                  </td>
+                                  <td>{acc.label}</td>
+                                  <td><span className="badge-pill">{acc.type.toUpperCase()}</span></td>
+                                  <td>{acc.folder || '—'}</td>
+                                  <td>{acc.domains.join(', ') || 'Auto'}</td>
+                                  <td>
+                                    {stats.total > 0 ? (
+                                      <span
+                                        className="badge-pill"
+                                        style={
+                                          stats.unused === 0
+                                            ? { borderColor: 'var(--warning)', color: 'var(--warning)' }
+                                            : undefined
+                                        }
+                                        title={hasNotes ? `${stats.unused}/${stats.total} unused • Has notes` : undefined}
+                                      >
+                                        {stats.unused}/{stats.total} left
+                                      </span>
+                                    ) : hasNotes ? (
+                                      <span className="badge-pill">Notes</span>
+                                    ) : (
+                                      '—'
+                                    )}
+                                  </td>
+                                  <td>
+                                    <button
+                                      type="button"
+                                      className="btn-icon"
+                                      title="Delete account"
+                                      aria-label={`Delete ${acc.issuer}`}
+                                      onClick={() => void handleDeleteAccount(acc.id)}
+                                    >
+                                      <TrashIcon size={14} />
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      )}
+                    </>
                   )}
                 </div>
 

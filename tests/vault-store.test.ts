@@ -347,6 +347,32 @@ describe('trash bin & soft delete', () => {
     expect(afterEmpty.trash).toEqual([]);
   });
 
+  it('bulk moves accounts to trash and restores them atomically in a single backup-dirty update', async () => {
+    const {
+      getBackupMeta,
+      loadVaultState,
+      moveAccountsToTrash,
+      mutateAccounts,
+      recordVaultBackup,
+      restoreTrashedAccounts,
+    } = await import('../src/shared/vault-store');
+
+    await mutateAccounts(() => [makeAccount('a'), makeAccount('b'), makeAccount('c')]);
+    await recordVaultBackup(Date.now());
+
+    const delRes = await moveAccountsToTrash(['a', 'c']);
+    expect(delRes.removed.map((x) => x.id)).toEqual(['a', 'c']);
+    expect(delRes.accounts.map((x) => x.id)).toEqual(['b']);
+    expect(delRes.trash.map((t) => t.account.id)).toEqual(['a', 'c']);
+    expect((await getBackupMeta()).changesSinceBackup).toBe(1);
+
+    const restRes = await restoreTrashedAccounts(['a', 'c']);
+    expect(restRes.restored.map((x) => x.id)).toEqual(['a', 'c']);
+    expect(restRes.trash).toEqual([]);
+    expect((await loadVaultState()).accounts.map((x) => x.id).sort()).toEqual(['a', 'b', 'c']);
+    expect((await getBackupMeta()).changesSinceBackup).toBe(2);
+  });
+
   it('automatically prunes trash entries older than 30 days on loadVaultState', async () => {
     const { loadVaultState } = await import('../src/shared/vault-store');
     const { TRASH_RETENTION_MS } = await import('../src/core/trash');

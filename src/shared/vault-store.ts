@@ -22,7 +22,9 @@ import {
   permanentlyDeleteFromTrash,
   pruneExpiredTrash,
   restoreAccountFromTrash,
+  restoreAccountsFromTrash,
   softDeleteAccountFromVault,
+  softDeleteAccountsFromVault,
 } from '../core/trash';
 import {
   DEFAULT_SETTINGS,
@@ -571,6 +573,46 @@ export async function restoreTrashedAccount(
     return { accounts: result.accounts, trash: activeTrash, restored: result.restored };
   });
   if (outcome.restored !== null) {
+    await markVaultModified(now);
+    await maybeAutoPushSync();
+  }
+  return outcome;
+}
+
+/**
+ * Soft-deletes multiple accounts in a single vault write lock.
+ */
+export async function moveAccountsToTrash(
+  accountIds: string[],
+  now = Date.now(),
+): Promise<{ accounts: Account[]; trash: TrashedAccount[]; removed: Account[] }> {
+  const outcome = await withVaultWriteLock(async () => {
+    const { vault, accounts, trash } = await readPayloadForWrite();
+    const result = softDeleteAccountsFromVault(accounts, trash, accountIds, now);
+    const activeTrash = await writePayload(vault, result.accounts, result.trash, now);
+    return { accounts: result.accounts, trash: activeTrash, removed: result.removed };
+  });
+  if (outcome.removed.length > 0) {
+    await markVaultModified(now);
+    await maybeAutoPushSync();
+  }
+  return outcome;
+}
+
+/**
+ * Restores multiple trashed accounts in a single vault write lock.
+ */
+export async function restoreTrashedAccounts(
+  accountIds: string[],
+  now = Date.now(),
+): Promise<{ accounts: Account[]; trash: TrashedAccount[]; restored: Account[] }> {
+  const outcome = await withVaultWriteLock(async () => {
+    const { vault, accounts, trash } = await readPayloadForWrite();
+    const result = restoreAccountsFromTrash(accounts, trash, accountIds, now);
+    const activeTrash = await writePayload(vault, result.accounts, result.trash, now);
+    return { accounts: result.accounts, trash: activeTrash, restored: result.restored };
+  });
+  if (outcome.restored.length > 0) {
     await markVaultModified(now);
     await maybeAutoPushSync();
   }
