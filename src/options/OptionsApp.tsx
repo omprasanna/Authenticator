@@ -1,11 +1,19 @@
 import QRCode from 'qrcode';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   DEFAULT_BACKUP_META,
   formatBackupAge,
   getBackupReminderState,
 } from '../core/backup-reminder';
 import { createBackupFile } from '../core/crypto';
+import {
+  buildExportFilename,
+  formatExportScopeLabel,
+  getExportFolders,
+  isFullVaultExport,
+  selectAccountsForExport,
+  type ExportScope,
+} from '../core/export-selection';
 import {
   buildGoogleMigrationUri,
   partitionGoogleMigrationAccounts,
@@ -112,6 +120,10 @@ export function OptionsApp() {
   const [confirmPullOverwrite, setConfirmPullOverwrite] = useState(false);
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const [showEmergencySheet, setShowEmergencySheet] = useState(false);
+  const [exportMode, setExportMode] = useState<'all' | 'folder' | 'selected'>('all');
+  const [exportFolder, setExportFolder] = useState('');
+  const [selectedExportIds, setSelectedExportIds] = useState<Set<string>>(() => new Set());
+  const [exportPickerFilter, setExportPickerFilter] = useState('');
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
@@ -177,11 +189,61 @@ export function OptionsApp() {
     }
   }, [section, locked, settings.syncEnabled, accounts.length]);
 
+  const { folders: exportFolders, hasUncategorized: hasUncategorizedExport } = useMemo(
+    () => getExportFolders(accounts),
+    [accounts],
+  );
+  const effectiveExportMode: 'all' | 'folder' | 'selected' =
+    exportMode === 'folder' &&
+    exportFolder !== '' &&
+    !exportFolders.includes(exportFolder)
+      ? 'all'
+      : exportMode === 'folder' &&
+          exportFolder === '' &&
+          (!hasUncategorizedExport || exportFolders.length === 0)
+        ? 'all'
+        : exportMode;
+
+  const cleanSelectedIds = useMemo(() => {
+    const liveAccountIds = new Set(accounts.map((a) => a.id));
+    const next = new Set<string>();
+    for (const id of selectedExportIds) {
+      if (liveAccountIds.has(id)) next.add(id);
+    }
+    return next;
+  }, [accounts, selectedExportIds]);
+
+  const exportScope: ExportScope = useMemo(
+    () =>
+      effectiveExportMode === 'folder'
+        ? { mode: 'folder', folder: exportFolder }
+        : effectiveExportMode === 'selected'
+          ? { mode: 'selected', ids: cleanSelectedIds }
+          : { mode: 'all' },
+    [effectiveExportMode, exportFolder, cleanSelectedIds],
+  );
+
+  const exportAccounts = useMemo(
+    () => selectAccountsForExport(accounts, exportScope),
+    [accounts, exportScope],
+  );
+  const isFullExport = isFullVaultExport(accounts.length, exportAccounts);
+  const exportScopeLabel = useMemo(
+    () => formatExportScopeLabel(exportScope),
+    [exportScope],
+  );
+
   useEffect(() => {
-    if (locked || accounts.length === 0) {
+    if (locked || exportAccounts.length === 0) {
       setShowEmergencySheet(false);
     }
-  }, [locked, accounts.length]);
+    if (locked) {
+      setExportMode('all');
+      setExportFolder('');
+      setSelectedExportIds(new Set());
+      setExportPickerFilter('');
+    }
+  }, [locked, exportAccounts.length]);
 
   useEffect(() => {
     void refresh();
@@ -306,45 +368,64 @@ export function OptionsApp() {
 
   async function handleExportEncrypted(): Promise<void> {
     setNotice(null);
+    if (exportAccounts.length === 0) {
+      setNotice({ type: 'warning', text: 'Select at least one account to export.' });
+      return;
+    }
     if (exportPass.length < 6) {
       setNotice({ type: 'error', text: 'Enter a backup password (at least 6 characters).' });
       return;
     }
-    const backup = await createBackupFile(accounts, exportPass);
+    const backup = await createBackupFile(exportAccounts, exportPass);
     if (encrypted && !locked) {
       await touchVaultActivity({ force: true });
     }
     const stamp = new Date().toISOString().slice(0, 10);
     downloadTextFile(
-      `authenticator-backup-${stamp}.authbackup.json`,
+      buildExportFilename('authenticator-backup', 'authbackup.json', exportScope, stamp),
       JSON.stringify(backup, null, 2),
     );
-    const meta = await recordVaultBackup();
-    setBackupMeta(meta);
+    if (isFullExport) {
+      const meta = await recordVaultBackup();
+      setBackupMeta(meta);
+    }
     setExportPass('');
-    setNotice({ type: 'success', text: `Exported ${accounts.length} account(s) to encrypted backup.` });
+    setNotice({
+      type: 'success',
+      text: `Exported ${exportAccounts.length} account(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''} to encrypted backup.`,
+    });
   }
 
   async function handleExportPlaintextUris(): Promise<void> {
-    const content = exportPlaintextUris(accounts);
+    if (exportAccounts.length === 0) {
+      setNotice({ type: 'warning', text: 'Select at least one account to export.' });
+      return;
+    }
+    const content = exportPlaintextUris(exportAccounts);
     const stamp = new Date().toISOString().slice(0, 10);
-    downloadTextFile(`authenticator-uris-${stamp}.txt`, content, 'text/plain');
-    const meta = await recordVaultBackup();
-    setBackupMeta(meta);
+    downloadTextFile(
+      buildExportFilename('authenticator-uris', 'txt', exportScope, stamp),
+      content,
+      'text/plain',
+    );
+    if (isFullExport) {
+      const meta = await recordVaultBackup();
+      setBackupMeta(meta);
+    }
     setNotice({
       type: 'warning',
-      text: 'Exported unencrypted otpauth:// URIs. Store this file securely and delete it when done.',
+      text: `Exported ${exportAccounts.length} unencrypted otpauth:// URI(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''}. Store this file securely and delete it when done.`,
     });
   }
 
   async function handleGenerateMigrationQr(): Promise<void> {
     setNotice(null);
-    if (accounts.length === 0) {
-      setNotice({ type: 'warning', text: 'No accounts to export.' });
+    if (exportAccounts.length === 0) {
+      setNotice({ type: 'warning', text: 'No accounts selected to export.' });
       return;
     }
 
-    const { compatible, incompatible } = partitionGoogleMigrationAccounts(accounts);
+    const { compatible, incompatible } = partitionGoogleMigrationAccounts(exportAccounts);
     if (compatible.length === 0) {
       setMigrationQrUrl('');
       const summary = incompatible
@@ -606,6 +687,10 @@ export function OptionsApp() {
     setEncrypted(false);
     setLocked(false);
     setShowEmergencySheet(false);
+    setExportMode('all');
+    setExportFolder('');
+    setSelectedExportIds(new Set());
+    setExportPickerFilter('');
     setWipeConfirm('');
     setNotice({ type: 'warning', text: 'Vault wiped cleanly.' });
   }
@@ -644,6 +729,10 @@ export function OptionsApp() {
                 await sendRuntimeMessage({ type: 'LOCK_VAULT' });
                 setLocked(true);
                 setShowEmergencySheet(false);
+                setExportMode('all');
+                setExportFolder('');
+                setSelectedExportIds(new Set());
+                setExportPickerFilter('');
                 setAccounts([]);
                 setTrash([]);
                 setNotice(null);
@@ -699,14 +788,17 @@ export function OptionsApp() {
         </div>
       ) : showEmergencySheet ? (
         <EmergencySheetView
-          accounts={accounts}
+          accounts={exportAccounts}
+          scopeLabel={exportScopeLabel}
           onClose={() => setShowEmergencySheet(false)}
           onPrintTriggered={async () => {
             if (encrypted && !locked) {
               await touchVaultActivity({ force: true });
             }
-            const meta = await recordVaultBackup();
-            setBackupMeta(meta);
+            if (isFullExport) {
+              const meta = await recordVaultBackup();
+              setBackupMeta(meta);
+            }
           }}
         />
       ) : (
@@ -962,6 +1054,148 @@ export function OptionsApp() {
                     )}
                   </div>
 
+                  {accounts.length > 0 && (
+                    <div className="field" style={{ maxWidth: 380 }}>
+                      <label htmlFor="export-scope-select">Export Scope</label>
+                      <select
+                        id="export-scope-select"
+                        className="select"
+                        value={
+                          effectiveExportMode === 'all'
+                            ? 'ALL'
+                            : effectiveExportMode === 'selected'
+                              ? 'SELECTED'
+                              : exportFolder === ''
+                                ? 'UNCAT'
+                                : `FOLDER:${exportFolder}`
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMigrationQrUrl('');
+                          if (val === 'ALL') {
+                            setExportMode('all');
+                          } else if (val === 'SELECTED') {
+                            setExportMode('selected');
+                          } else if (val === 'UNCAT') {
+                            setExportMode('folder');
+                            setExportFolder('');
+                          } else if (val.startsWith('FOLDER:')) {
+                            setExportMode('folder');
+                            setExportFolder(val.slice('FOLDER:'.length));
+                          }
+                        }}
+                      >
+                        <option value="ALL">All accounts ({accounts.length})</option>
+                        {exportFolders.map((folder) => {
+                          const count = accounts.filter((a) => a.folder.trim() === folder).length;
+                          return (
+                            <option key={folder} value={`FOLDER:${folder}`}>
+                              Folder: {folder} ({count})
+                            </option>
+                          );
+                        })}
+                        {hasUncategorizedExport && exportFolders.length > 0 && (
+                          <option value="UNCAT">
+                            Uncategorized ({accounts.filter((a) => !a.folder.trim()).length})
+                          </option>
+                        )}
+                        <option value="SELECTED">Select specific accounts…</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {accounts.length > 0 && effectiveExportMode === 'selected' && (() => {
+                    const q = exportPickerFilter.trim().toLowerCase();
+                    const isFiltered = q.length > 0;
+                    const filteredPickerAccounts = isFiltered
+                      ? accounts.filter(
+                          (acc) =>
+                            acc.issuer.toLowerCase().includes(q) ||
+                            acc.label.toLowerCase().includes(q) ||
+                            acc.folder.toLowerCase().includes(q),
+                        )
+                      : accounts;
+
+                    return (
+                      <div className="export-picker">
+                        <div className="export-picker-toolbar">
+                          <input
+                            type="search"
+                            className="input"
+                            style={{ maxWidth: 220, padding: '5px 8px', fontSize: 12 }}
+                            placeholder="Filter accounts…"
+                            value={exportPickerFilter}
+                            onChange={(e) => setExportPickerFilter(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ padding: '4px 9px', fontSize: 11.5 }}
+                            disabled={isFiltered && filteredPickerAccounts.length === 0}
+                            onClick={() => {
+                              setMigrationQrUrl('');
+                              if (isFiltered) {
+                                setSelectedExportIds(
+                                  (prev) =>
+                                    new Set([
+                                      ...prev,
+                                      ...filteredPickerAccounts.map((a) => a.id),
+                                    ]),
+                                );
+                              } else {
+                                setSelectedExportIds(new Set(accounts.map((a) => a.id)));
+                              }
+                            }}
+                          >
+                            {isFiltered ? 'Select Visible' : 'Select All'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ padding: '4px 9px', fontSize: 11.5 }}
+                            onClick={() => {
+                              setMigrationQrUrl('');
+                              setSelectedExportIds(new Set());
+                            }}
+                          >
+                            Clear
+                          </button>
+                          <span className="badge-pill">
+                            {exportAccounts.length} / {accounts.length} selected
+                          </span>
+                        </div>
+
+                        <div className="export-picker-list">
+                          {filteredPickerAccounts.map((acc) => (
+                            <label key={acc.id} className="export-picker-item">
+                              <input
+                                type="checkbox"
+                                checked={cleanSelectedIds.has(acc.id)}
+                                onChange={(e) => {
+                                  setMigrationQrUrl('');
+                                  setSelectedExportIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (e.target.checked) {
+                                      next.add(acc.id);
+                                    } else {
+                                      next.delete(acc.id);
+                                    }
+                                    return next;
+                                  });
+                                }}
+                              />
+                              <span className="export-picker-meta">
+                                <strong>{acc.issuer}</strong>
+                                <span className="label">{acc.label}</span>
+                                {acc.folder && <span className="badge-pill">{acc.folder}</span>}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <div className="field" style={{ maxWidth: 380 }}>
                     <label htmlFor="export-pass">Backup Password (AES-256-GCM)</label>
                     <div style={{ display: 'flex', gap: 8 }}>
@@ -976,10 +1210,12 @@ export function OptionsApp() {
                       <button
                         type="button"
                         className="btn btn-primary"
-                        disabled={accounts.length === 0}
+                        disabled={exportAccounts.length === 0}
                         onClick={() => void handleExportEncrypted()}
                       >
-                        Export Encrypted
+                        {isFullExport || exportAccounts.length === 0
+                          ? 'Export Encrypted'
+                          : `Export Encrypted (${exportAccounts.length})`}
                       </button>
                     </div>
                   </div>
@@ -988,7 +1224,7 @@ export function OptionsApp() {
                     <button
                       type="button"
                       className="btn"
-                      disabled={accounts.length === 0}
+                      disabled={exportAccounts.length === 0}
                       onClick={() => void handleGenerateMigrationQr()}
                     >
                       <QrIcon size={14} /> Show Google Authenticator Migration QR
@@ -996,7 +1232,7 @@ export function OptionsApp() {
                     <button
                       type="button"
                       className="btn"
-                      disabled={accounts.length === 0}
+                      disabled={exportAccounts.length === 0}
                       onClick={() => void handleExportPlaintextUris()}
                     >
                       Export Plaintext otpauth:// (.txt)
@@ -1004,7 +1240,7 @@ export function OptionsApp() {
                     <button
                       type="button"
                       className="btn"
-                      disabled={accounts.length === 0}
+                      disabled={exportAccounts.length === 0}
                       onClick={() => setShowEmergencySheet(true)}
                     >
                       <PrinterIcon size={14} /> Printable Emergency Sheet

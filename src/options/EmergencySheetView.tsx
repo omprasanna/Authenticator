@@ -11,12 +11,14 @@ import { PrinterIcon } from '../shared/Icons';
 
 interface EmergencySheetViewProps {
   accounts: Account[];
+  scopeLabel?: string | null;
   onClose: () => void;
   onPrintTriggered: () => Promise<void>;
 }
 
 export function EmergencySheetView({
   accounts,
+  scopeLabel,
   onClose,
   onPrintTriggered,
 }: EmergencySheetViewProps) {
@@ -168,6 +170,7 @@ export function EmergencySheetView({
             <p className="sheet-meta">
               Generated {generatedDate} · {entries.length}{' '}
               {entries.length === 1 ? 'account' : 'accounts'}
+              {scopeLabel ? ` · ${scopeLabel}` : ''}
             </p>
           </div>
           <div className="sheet-warning">
