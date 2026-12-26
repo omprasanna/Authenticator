@@ -479,6 +479,13 @@ describe('backup reminder tracking', () => {
     meta = await getBackupMeta();
     expect(meta.changesSinceBackup).toBe(2);
 
+    local.store.set('authenticator_favicon_cache_v1', {
+      'example.com': {
+        dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        updatedAt: backupAt,
+      },
+    });
+
     await wipeVault();
     meta = await getBackupMeta();
     expect(meta).toEqual({
@@ -487,5 +494,6 @@ describe('backup reminder tracking', () => {
       changesSinceBackup: 0,
       snoozedUntil: null,
     });
+    expect(local.store.has('authenticator_favicon_cache_v1')).toBe(false);
   });
 });

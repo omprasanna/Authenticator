@@ -109,7 +109,9 @@ export function scoreDomainMatch(account: Account, activeHostname: string | null
 
   // 2. Curated issuer alias lookup
   const issuerNorm = normalizeToken(account.issuer);
-  const aliases = ISSUER_DOMAIN_ALIASES[issuerNorm];
+  const aliases = Object.prototype.hasOwnProperty.call(ISSUER_DOMAIN_ALIASES, issuerNorm)
+    ? ISSUER_DOMAIN_ALIASES[issuerNorm]
+    : undefined;
   if (aliases) {
     for (const domain of aliases) {
       if (hostMatchesDomain(host, domain)) return 80;

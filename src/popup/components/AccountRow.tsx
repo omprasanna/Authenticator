@@ -1,7 +1,7 @@
 import { formatMaskedOtpDisplay, formatOtpDisplay, type GeneratedCodeInfo } from '../../core/otp';
 import { getRecoveryCodeStats } from '../../core/recovery-codes';
 import type { Account } from '../../core/types';
-import { getIssuerColor, getIssuerInitials } from '../../shared/avatar';
+import { AccountAvatar } from '../../shared/AccountAvatar';
 import {
   BoltIcon,
   CheckIcon,
@@ -18,6 +18,7 @@ import {
 interface AccountRowProps {
   account: Account;
   codeInfo?: GeneratedCodeInfo;
+  faviconUrl?: string | null;
   matched?: boolean;
   selected?: boolean;
   shortcutNumber?: number;
@@ -47,6 +48,7 @@ interface AccountRowProps {
 export function AccountRow({
   account,
   codeInfo,
+  faviconUrl,
   matched = false,
   selected = false,
   shortcutNumber,
@@ -129,13 +131,7 @@ export function AccountRow({
       onDragEnd={() => onDragEnd?.()}
     >
       <div className="row-top">
-        <div
-          className="avatar"
-          style={{ backgroundColor: getIssuerColor(account.issuer) }}
-          aria-hidden="true"
-        >
-          {getIssuerInitials(account.issuer)}
-        </div>
+        <AccountAvatar account={account} faviconUrl={faviconUrl} />
 
         <div className="account-meta">
           <div className="issuer-line">

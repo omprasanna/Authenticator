@@ -260,6 +260,25 @@ body {
   flex-shrink: 0;
 }
 
+.avatar.has-favicon {
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.avatar-favicon-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: #f8fafc;
+}
+
+.avatar-favicon {
+  display: block;
+  object-fit: contain;
+  border-radius: 3px;
+}
+
 .account-meta {
   flex: 1;
   min-width: 0;
@@ -847,4 +866,69 @@ body {
   font-size: 10.5px;
   color: var(--text-muted);
   line-height: 1.3;
+}
+
+/* Custom Badge Color Picker */
+.color-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.color-auto-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.color-auto-btn.active {
+  border-color: var(--accent-solid);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.color-swatches {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1;
+  min-width: 120px;
+}
+
+.color-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 100ms ease, box-shadow 100ms ease;
+}
+
+.color-swatch:hover {
+  transform: scale(1.1);
+}
+
+.color-swatch.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--accent-solid);
+}
+
+.color-native-input {
+  width: 26px;
+  height: 26px;
+  padding: 1px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  cursor: pointer;
+  flex-shrink: 0;
 }

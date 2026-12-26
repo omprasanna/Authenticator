@@ -32,6 +32,8 @@ export interface Account {
   recoveryCodes?: RecoveryCode[];
   /** Optional freeform notes stored inside the vault */
   notes?: string;
+  /** Optional custom hex badge color (e.g. "#4f46e5") */
+  color?: string;
 }
 
 export type ThemePreference = 'system' | 'dark' | 'light';

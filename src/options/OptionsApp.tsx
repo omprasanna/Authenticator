@@ -15,6 +15,11 @@ import {
   type ExportScope,
 } from '../core/export-selection';
 import {
+  FAVICON_CACHE_KEY,
+  resolveFaviconForAccount,
+  type FaviconCacheMap,
+} from '../core/favicon-cache';
+import {
   buildGoogleMigrationUri,
   partitionGoogleMigrationAccounts,
 } from '../core/google-migration';
@@ -42,7 +47,9 @@ import {
   type ThemePreference,
   type TrashedAccount,
 } from '../core/types';
+import { AccountAvatar } from '../shared/AccountAvatar';
 import { ext, sendRuntimeMessage } from '../shared/browser';
+import { clearFaviconCache, loadFaviconCache } from '../shared/favicon-store';
 import {
   LockIcon,
   PrinterIcon,
@@ -125,6 +132,7 @@ export function OptionsApp() {
   const [selectedExportIds, setSelectedExportIds] = useState<Set<string>>(() => new Set());
   const [exportPickerFilter, setExportPickerFilter] = useState('');
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [faviconCache, setFaviconCache] = useState<FaviconCacheMap>({});
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   );
@@ -155,10 +163,11 @@ export function OptionsApp() {
   const [wipeConfirm, setWipeConfirm] = useState('');
 
   const refresh = useCallback(async () => {
-    const [state, status, remote] = await Promise.all([
+    const [state, status, remote, cache] = await Promise.all([
       loadVaultState(),
       getSyncStatus(),
       inspectRemoteSyncVault(),
+      loadFaviconCache(),
     ]);
     setEncrypted(state.encrypted);
     setLocked(state.locked);
@@ -168,6 +177,7 @@ export function OptionsApp() {
     setBackupMeta(state.backupMeta);
     setSyncStatus(status);
     setRemoteSync(remote);
+    setFaviconCache(cache);
     applyTheme(state.settings.theme);
     setLoading(false);
   }, []);
@@ -268,7 +278,8 @@ export function OptionsApp() {
           'authenticator_settings_v1' in changes ||
           'authenticator_backup_meta_v1' in changes ||
           'authenticator_sync_status_v1' in changes ||
-          'authenticator_session_aes_jwk' in changes
+          'authenticator_session_aes_jwk' in changes ||
+          FAVICON_CACHE_KEY in changes
         ) {
           void refresh();
         }
@@ -1599,6 +1610,27 @@ export function OptionsApp() {
                     }
                   />
                 </div>
+
+                <div className="toggle-row">
+                  <div>
+                    <label>Cached Site Icons ({Object.keys(faviconCache).length})</label>
+                    <small>
+                      Fallback favicons captured locally from matching active tabs (stored only on this device, never synced or fetched remotely when opening the popup).
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={Object.keys(faviconCache).length === 0}
+                    onClick={async () => {
+                      await clearFaviconCache();
+                      setFaviconCache({});
+                      setNotice({ type: 'success', text: 'Cleared cached site icons.' });
+                    }}
+                  >
+                    Clear Cache
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1633,7 +1665,17 @@ export function OptionsApp() {
                           const hasNotes = Boolean(acc.notes?.trim());
                           return (
                             <tr key={acc.id}>
-                              <td><strong>{acc.issuer}</strong></td>
+                              <td>
+                                <div className="table-service-cell">
+                                  <AccountAvatar
+                                    account={acc}
+                                    faviconUrl={resolveFaviconForAccount(acc, faviconCache)}
+                                    size={22}
+                                    className="table-avatar"
+                                  />
+                                  <strong>{acc.issuer}</strong>
+                                </div>
+                              </td>
                               <td>{acc.label}</td>
                               <td><span className="badge-pill">{acc.type.toUpperCase()}</span></td>
                               <td>{acc.folder || '—'}</td>

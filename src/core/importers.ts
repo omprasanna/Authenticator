@@ -1,4 +1,5 @@
 import { isValidBase32, normalizeBase32 } from './base32';
+import { isValidHexColor } from './brand-icons';
 import { base64ToBytes, readBackupFile } from './crypto';
 import { extractHostname } from './domain-match';
 import { parseGoogleMigrationUri } from './google-migration';
@@ -106,6 +107,8 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
 
   const recoveryCodes = sanitizeRecoveryCodes(obj.recoveryCodes);
   const notes = typeof obj.notes === 'string' ? obj.notes.trim() : '';
+  const rawColor = typeof obj.color === 'string' ? obj.color.trim().toLowerCase() : '';
+  const color = isValidHexColor(rawColor) ? rawColor : '';
 
   return {
     id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : crypto.randomUUID(),
@@ -127,6 +130,7 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
         : Date.now(),
     ...(recoveryCodes.length > 0 ? { recoveryCodes } : {}),
     ...(notes ? { notes } : {}),
+    ...(color ? { color } : {}),
   };
 }
 

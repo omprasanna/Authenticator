@@ -223,6 +223,42 @@
   color: var(--text-muted);
 }
 
+.table-service-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.table-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: #ffffff;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.table-avatar.has-favicon {
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.avatar-favicon-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  background: #f8fafc;
+}
+
+.avatar-favicon {
+  display: block;
+  object-fit: contain;
+  border-radius: 2px;
+}
+
 .badge-pill {
   display: inline-block;
   padding: 2px 7px;

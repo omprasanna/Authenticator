@@ -50,6 +50,7 @@ import {
   storageSyncRemove,
   storageSyncSet,
 } from './browser';
+import { clearFaviconCache } from './favicon-store';
 
 const VAULT_KEY = 'authenticator_vault_v1';
 const SETTINGS_KEY = 'authenticator_settings_v1';
@@ -684,6 +685,7 @@ export async function wipeVault(): Promise<void> {
         [SYNC_STATUS_KEY]: DEFAULT_SYNC_STATUS,
       });
     });
+    await clearFaviconCache();
     await clearPendingScans();
     await lockVault();
   });

@@ -1,10 +1,22 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import {
+  CUSTOM_COLOR_PALETTE,
+  isValidHexColor,
+  resolveAccountBadgeColor,
+} from '../../core/brand-icons';
 import { extractHostname } from '../../core/domain-match';
+import {
+  resolveFaviconForAccount,
+  type FaviconCacheMap,
+} from '../../core/favicon-cache';
 import type { Account } from '../../core/types';
+import { AccountAvatar } from '../../shared/AccountAvatar';
+import { getIssuerColor } from '../../shared/avatar';
 import { ModalDialog } from '../../shared/ModalDialog';
 
 interface EditAccountModalProps {
   account: Account | null;
+  faviconCache?: FaviconCacheMap;
   existingFolders: string[];
   onClose: () => void;
   onSave: (updated: Account) => Promise<void>;
@@ -12,6 +24,7 @@ interface EditAccountModalProps {
 
 export function EditAccountModal({
   account,
+  faviconCache,
   existingFolders,
   onClose,
   onSave,
@@ -21,6 +34,7 @@ export function EditAccountModal({
   const [folder, setFolder] = useState('');
   const [domainsText, setDomainsText] = useState('');
   const [notes, setNotes] = useState('');
+  const [color, setColor] = useState('');
 
   useEffect(() => {
     if (account) {
@@ -29,6 +43,7 @@ export function EditAccountModal({
       setFolder(account.folder);
       setDomainsText(account.domains.join(', '));
       setNotes(account.notes ?? '');
+      setColor(isValidHexColor(account.color) ? account.color.trim().toLowerCase() : '');
     }
   }, [account]);
 
@@ -40,6 +55,8 @@ export function EditAccountModal({
       .map((d) => extractHostname(d) ?? d.trim().toLowerCase())
       .filter(Boolean);
 
+    const normalizedColor = isValidHexColor(color) ? color.trim().toLowerCase() : undefined;
+
     await onSave({
       ...account,
       issuer: issuer.trim() || account.issuer,
@@ -47,9 +64,30 @@ export function EditAccountModal({
       folder: folder.trim(),
       domains: Array.from(new Set(domains)),
       notes: notes.trim() || undefined,
+      color: normalizedColor,
     });
     onClose();
   }
+
+  const previewDomains = domainsText
+    .split(/[,\n]/)
+    .map((d) => extractHostname(d) ?? d.trim().toLowerCase())
+    .filter(Boolean);
+
+  const previewAccount = account
+    ? {
+        issuer: issuer.trim() || account.issuer,
+        domains: previewDomains,
+        type: account.type,
+        color: isValidHexColor(color) ? color.trim().toLowerCase() : undefined,
+      }
+    : null;
+  const resolvedPreviewColor = previewAccount
+    ? resolveAccountBadgeColor(previewAccount, getIssuerColor)
+    : '#4f46e5';
+  const previewFaviconUrl = previewAccount
+    ? resolveFaviconForAccount(previewAccount, faviconCache)
+    : null;
 
   return (
     <ModalDialog
@@ -104,6 +142,52 @@ export function EditAccountModal({
               value={domainsText}
               onChange={(e) => setDomainsText(e.target.value)}
             />
+          </div>
+          <div className="field">
+            <label htmlFor="edit-color-custom">Badge Color</label>
+            <div className="color-picker-row">
+              {previewAccount && (
+                <AccountAvatar
+                  account={previewAccount}
+                  faviconUrl={previewFaviconUrl}
+                  size={30}
+                />
+              )}
+              <button
+                type="button"
+                className={`color-auto-btn${color === '' ? ' active' : ''}`}
+                aria-pressed={color === ''}
+                onClick={() => setColor('')}
+              >
+                Auto
+              </button>
+              <div className="color-swatches" role="group" aria-label="Preset badge colors">
+                {CUSTOM_COLOR_PALETTE.map((hex) => {
+                  const active = color.toLowerCase() === hex.toLowerCase();
+                  return (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`color-swatch${active ? ' active' : ''}`}
+                      style={{ backgroundColor: hex }}
+                      title={hex}
+                      aria-label={`Set badge color ${hex}`}
+                      aria-pressed={active}
+                      onClick={() => setColor(hex)}
+                    />
+                  );
+                })}
+              </div>
+              <input
+                id="edit-color-custom"
+                type="color"
+                className="color-native-input"
+                title="Pick custom color"
+                aria-label="Custom badge color"
+                value={resolvedPreviewColor}
+                onChange={(e) => setColor(e.target.value.toLowerCase())}
+              />
+            </div>
           </div>
           <div className="field">
             <label htmlFor="edit-notes">Notes (optional)</label>

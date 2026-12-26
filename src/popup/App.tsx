@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { resolveBrandForAccount } from '../core/brand-icons';
 import { DEFAULT_BACKUP_META, getBackupReminderState } from '../core/backup-reminder';
-import { extractHostname, getMatchingAccounts } from '../core/domain-match';
+import { extractHostname, getMatchingAccounts, scoreDomainMatch } from '../core/domain-match';
+import {
+  FAVICON_CACHE_KEY,
+  isFaviconCacheFresh,
+  resolveFaviconForAccount,
+  type FaviconCacheMap,
+} from '../core/favicon-cache';
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { resolvePopupShortcut, stepSelectionIndex } from '../core/keyboard-nav';
 import { generateAccountCode, type GeneratedCodeInfo } from '../core/otp';
@@ -17,6 +24,11 @@ import {
 import { autofillCodeInTab } from '../shared/autofill-client';
 import { ext, getActiveTab, sendRuntimeMessage } from '../shared/browser';
 import { scheduleClipboardAutoClear } from '../shared/clipboard';
+import {
+  captureActiveTabFavicon,
+  loadFaviconCache,
+  saveFaviconForHost,
+} from '../shared/favicon-store';
 import {
   EyeIcon,
   EyeOffIcon,
@@ -64,6 +76,12 @@ export function App() {
   const [activeTabId, setActiveTabId] = useState<number | null>(null);
   const [activeWindowId, setActiveWindowId] = useState<number | null>(null);
   const [activeHostname, setActiveHostname] = useState<string | null>(null);
+  const [activeTabInfo, setActiveTabInfo] = useState<{
+    id?: number;
+    url?: string;
+    favIconUrl?: string;
+  } | null>(null);
+  const [faviconCache, setFaviconCache] = useState<FaviconCacheMap>({});
 
   const [search, setSearch] = useState('');
   const [selectedFolder, setSelectedFolder] = useState<string>('ALL');
@@ -85,6 +103,7 @@ export function App() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const attemptedFaviconHostsRef = useRef<Set<string>>(new Set());
 
   const flashStatus = useCallback((msg: string, options?: { undoAccountId?: string }) => {
     setStatusMsg(msg);
@@ -98,7 +117,11 @@ export function App() {
   }, []);
 
   const refreshState = useCallback(async () => {
-    const [state, tab] = await Promise.all([loadVaultState(), getActiveTab()]);
+    const [state, tab, cache] = await Promise.all([
+      loadVaultState(),
+      getActiveTab(),
+      loadFaviconCache(),
+    ]);
     setEncrypted(state.encrypted);
     setLocked(state.locked);
     setAccounts(state.accounts);
@@ -106,6 +129,7 @@ export function App() {
     setSettings(state.settings);
     setBackupMeta(state.backupMeta);
     setPendingScans(state.pendingScans);
+    setFaviconCache(cache);
     if (state.pendingScans.length === 0) {
       try {
         await sendRuntimeMessage({ type: 'CLEAR_PENDING_BADGE' });
@@ -125,6 +149,7 @@ export function App() {
 
     if (tab?.id !== undefined) setActiveTabId(tab.id);
     if (tab?.windowId !== undefined) setActiveWindowId(tab.windowId);
+    setActiveTabInfo(tab ? { id: tab.id, url: tab.url, favIconUrl: tab.favIconUrl } : null);
     setActiveHostname(extractHostname(tab?.url));
     setLoading(false);
   }, []);
@@ -157,7 +182,8 @@ export function App() {
           'authenticator_settings_v1' in changes ||
           'authenticator_backup_meta_v1' in changes ||
           'authenticator_session_aes_jwk' in changes ||
-          'authenticator_pending_scans' in changes
+          'authenticator_pending_scans' in changes ||
+          FAVICON_CACHE_KEY in changes
         ) {
           void refreshState();
         }
@@ -166,6 +192,34 @@ export function App() {
     ext.storage.onChanged.addListener(onStorageChanged);
     return () => ext.storage.onChanged.removeListener(onStorageChanged);
   }, [refreshState]);
+
+  // Capture & cache active tab favicon locally when a matching non-brand account lacks a fresh icon
+  useEffect(() => {
+    if (locked || !activeHostname || !activeTabInfo) return;
+    if (attemptedFaviconHostsRef.current.has(activeHostname)) return;
+    if (isFaviconCacheFresh(faviconCache, activeHostname)) return;
+
+    const needsFavicon = accounts.some(
+      (acc) => scoreDomainMatch(acc, activeHostname) >= 70 && !resolveBrandForAccount(acc),
+    );
+    if (!needsFavicon) return;
+
+    attemptedFaviconHostsRef.current.add(activeHostname);
+    let cancelled = false;
+
+    void (async () => {
+      const captured = await captureActiveTabFavicon(activeTabInfo);
+      if (!captured) return;
+      const updated = await saveFaviconForHost(captured.hostname, captured.dataUrl);
+      if (!cancelled) {
+        setFaviconCache(updated);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [locked, accounts, activeHostname, activeTabInfo, faviconCache]);
 
   // Live code & countdown ticker
   useEffect(() => {
@@ -916,6 +970,7 @@ export function App() {
                         key={acc.id}
                         account={acc}
                         codeInfo={codes[acc.id]}
+                        faviconUrl={resolveFaviconForAccount(acc, faviconCache)}
                         matched
                         selected={selectedIndex === idx}
                         shortcutNumber={idx < 9 ? idx + 1 : undefined}
@@ -953,6 +1008,7 @@ export function App() {
                         key={acc.id}
                         account={acc}
                         codeInfo={codes[acc.id]}
+                        faviconUrl={resolveFaviconForAccount(acc, faviconCache)}
                         selected={selectedIndex === globalIdx}
                         shortcutNumber={globalIdx < 9 ? globalIdx + 1 : undefined}
                         copied={copiedId === acc.id}
@@ -1053,6 +1109,7 @@ export function App() {
 
       <EditAccountModal
         account={editAccount}
+        faviconCache={faviconCache}
         existingFolders={folders}
         onClose={() => setEditAccount(null)}
         onSave={handleSaveEdit}
