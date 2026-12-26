@@ -2,17 +2,18 @@ import { computeClipboardClearDelaySeconds } from '../core/clipboard';
 import { sendRuntimeMessage } from './browser';
 
 /**
- * Clears the system clipboard using the async Clipboard API when permitted,
- * falling back to a transient offscreen `<textarea>` + `copy` event handler
- * for unfocused Chromium offscreen documents where `writeText` throws NotAllowedError.
+ * Writes text (or empty string to clear) to the system clipboard using the async
+ * Clipboard API when permitted, falling back to a transient offscreen `<textarea>`
+ * + `copy` event handler for unfocused Chromium offscreen documents.
  */
-export async function clearDomClipboard(
+export async function writeDomClipboard(
+  text: string,
   doc: Document | undefined = globalThis.document,
   nav: Navigator | undefined = globalThis.navigator,
 ): Promise<boolean> {
   if (nav?.clipboard?.writeText) {
     try {
-      await nav.clipboard.writeText('');
+      await nav.clipboard.writeText(text);
       return true;
     } catch {
       // Fall through to execCommand('copy') fallback below
@@ -24,7 +25,8 @@ export async function clearDomClipboard(
   }
 
   const textarea = doc.createElement('textarea');
-  textarea.value = ' ';
+  // Keep a non-empty value so selection is non-empty and execCommand('copy') fires the copy event.
+  textarea.value = text || ' ';
   textarea.setAttribute('readonly', '');
   textarea.style.position = 'fixed';
   textarea.style.left = '-9999px';
@@ -33,7 +35,7 @@ export async function clearDomClipboard(
   doc.body.appendChild(textarea);
 
   const onCopy = (event: ClipboardEvent) => {
-    event.clipboardData?.setData('text/plain', '');
+    event.clipboardData?.setData('text/plain', text);
     event.preventDefault();
   };
 
@@ -48,6 +50,16 @@ export async function clearDomClipboard(
     doc.removeEventListener('copy', onCopy, true);
     textarea.remove();
   }
+}
+
+/**
+ * Clears the system clipboard.
+ */
+export async function clearDomClipboard(
+  doc: Document | undefined = globalThis.document,
+  nav: Navigator | undefined = globalThis.navigator,
+): Promise<boolean> {
+  return writeDomClipboard('', doc, nav);
 }
 
 /**

@@ -67,10 +67,10 @@ English
 | `activeTab` | permissions | Grants temporary access to only the current tab when the user clicks the extension icon, uses the right-click QR scan menu, or triggers the scan keyboard shortcut. Used to match accounts to the active website, capture the visible area for QR code scanning, and autofill a 2FA code on user click without requiring broad access to all websites. |
 | `scripting` | permissions | Injects the on-demand QR selection overlay, right-click image extractor, OTP autofill helper, and confirmation toast exclusively into the active tab when explicitly triggered by the user. |
 | `storage` | permissions | Stores the user's local 2FA vault, preferences, and temporary unlocked session key locally on the device. |
-| `contextMenus` | permissions | Adds the "Scan QR code with Authenticator" option when the user right-clicks an image on a webpage. |
+| `contextMenus` | permissions | Adds "Scan QR code with Authenticator" on webpage images and "Fill 2FA code" / "Copy 2FA code" on editable inputs. |
 | `alarms` | permissions | Powers the user-configurable inactivity auto-lock timer when master passphrase encryption is enabled and optional clipboard auto-clear timer. |
 | `clipboardWrite` | permissions | Allows copying 2FA verification codes, recovery codes, and account setup URIs to the clipboard when the user clicks to copy, and clearing them automatically when clipboard auto-clear is enabled. |
-| `offscreen` | permissions (Chromium only) | Creates a short-lived offscreen document solely to clear copied 2FA/recovery codes from the clipboard after the configured timeout without requiring the `clipboardRead` permission. |
+| `offscreen` | permissions (Chromium only) | Creates a short-lived offscreen document solely to write copied 2FA codes from the context menu and clear copied 2FA/recovery codes from the clipboard after the configured timeout without requiring the `clipboardRead` permission. |
 
 ---
 

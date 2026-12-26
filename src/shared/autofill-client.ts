@@ -9,11 +9,35 @@ import { ext } from './browser';
 /**
  * Injects the autofill content script into all frames of a tab, probes each frame
  * without mutating the DOM, and fills the OTP code only into the highest-confidence frame.
+ * When `preferredFrameId` is provided (e.g., from a right-click context menu), tries that
+ * frame first and falls back to probing all frames if it does not fill.
  */
 export async function autofillCodeInTab(
   tabId: number,
   code: string,
+  options?: { preferredFrameId?: number },
 ): Promise<{ filled: boolean; mode?: 'single' | 'split'; frameId?: number }> {
+  if (typeof options?.preferredFrameId === 'number' && Number.isFinite(options.preferredFrameId)) {
+    const preferredFrameId = options.preferredFrameId;
+    try {
+      await ext.scripting.executeScript({
+        target: { tabId, frameIds: [preferredFrameId] },
+        files: ['content/autofill.js'],
+      });
+      const fillRes = (await ext.tabs.sendMessage(
+        tabId,
+        { type: 'AUTH_AUTOFILL_CODE', code },
+        { frameId: preferredFrameId },
+      )) as OtpFillResult | undefined;
+
+      if (fillRes?.filled) {
+        return { filled: true, mode: fillRes.mode, frameId: preferredFrameId };
+      }
+    } catch {
+      // Fall through to all-frames probe-and-fill below
+    }
+  }
+
   let injections: Array<{ frameId?: number }> | undefined;
   try {
     injections = await ext.scripting.executeScript({

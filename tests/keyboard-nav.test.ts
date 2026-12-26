@@ -209,4 +209,45 @@ describe('resolveInstantAutofillAccount', () => {
       accounts: [ghPersonal, ghWork],
     });
   });
+
+  it('falls back to iframe fallbackUrl when top page has no match and prefers top page match', () => {
+    expect(
+      resolveInstantAutofillAccount({
+        locked: false,
+        accounts: [cloudflare],
+        url: 'https://portal.example.com/login',
+        fallbackUrl: 'https://dash.cloudflare.com/challenge',
+      }),
+    ).toEqual({
+      status: 'ready',
+      hostname: 'dash.cloudflare.com',
+      account: cloudflare,
+    });
+
+    expect(
+      resolveInstantAutofillAccount({
+        locked: false,
+        accounts: [ghPersonal, cloudflare],
+        url: 'https://github.com/login',
+        fallbackUrl: 'https://dash.cloudflare.com/challenge',
+      }),
+    ).toEqual({
+      status: 'ready',
+      hostname: 'github.com',
+      account: ghPersonal,
+    });
+
+    expect(
+      resolveInstantAutofillAccount({
+        locked: false,
+        accounts: [ghPersonal, ghWork],
+        url: 'https://portal.example.com/login',
+        fallbackUrl: 'https://github.com/sessions/two-factor',
+      }),
+    ).toEqual({
+      status: 'multiple_matches',
+      hostname: 'github.com',
+      accounts: [ghPersonal, ghWork],
+    });
+  });
 });

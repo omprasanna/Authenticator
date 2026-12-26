@@ -1,3 +1,4 @@
+import { computeClipboardClearDelaySeconds } from '../core/clipboard';
 import { extractHostname } from '../core/domain-match';
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { resolveInstantAutofillAccount } from '../core/keyboard-nav';
@@ -12,7 +13,7 @@ import {
   storageSessionRemove,
   storageSessionSet,
 } from '../shared/browser';
-import { clearDomClipboard } from '../shared/clipboard';
+import { writeDomClipboard } from '../shared/clipboard';
 import {
   AUTOLOCK_ALARM_NAME,
   addPendingScan,
@@ -25,6 +26,8 @@ import {
 } from '../shared/vault-store';
 
 const CONTEXT_MENU_SCAN_IMAGE = 'authenticator-scan-qr-image';
+const CONTEXT_MENU_FILL_OTP = 'authenticator-fill-otp';
+const CONTEXT_MENU_COPY_OTP = 'authenticator-copy-otp';
 const CAPTURE_CACHE_KEY = 'authenticator_capture_cache';
 const CLIPBOARD_CLEAR_ALARM_NAME = 'authenticator_clipboard_clear';
 const CLIPBOARD_CLEAR_AT_KEY = 'authenticator_clipboard_clear_at';
@@ -55,16 +58,15 @@ interface RuntimeGetContextsLike {
   getContexts?: (filter: { contextTypes: string[] }) => Promise<Array<{ documentUrl?: string }>>;
 }
 
-async function clearClipboardFromBackground(): Promise<void> {
-  // Firefox MV3 event pages have a DOM and can clear the clipboard directly.
+async function writeClipboardFromBackground(text: string): Promise<boolean> {
+  // Firefox MV3 event pages have a DOM and can access the clipboard directly.
   if (typeof document !== 'undefined') {
-    await clearDomClipboard();
-    return;
+    return writeDomClipboard(text);
   }
 
   // Chromium MV3 service workers must use a short-lived offscreen document.
   const offscreen = (ext as unknown as { offscreen?: OffscreenApiLike }).offscreen;
-  if (!offscreen) return;
+  if (!offscreen) return false;
 
   let created = false;
   try {
@@ -77,14 +79,22 @@ async function clearClipboardFromBackground(): Promise<void> {
       await offscreen.createDocument({
         url: OFFSCREEN_CLIPBOARD_PATH,
         reasons: ['CLIPBOARD'],
-        justification: 'Clear copied 2FA code from clipboard after configured timeout',
+        justification: text
+          ? 'Copy 2FA code to clipboard from context menu'
+          : 'Clear copied 2FA code from clipboard after configured timeout',
       });
       created = true;
     }
 
-    await ext.runtime.sendMessage({ target: 'offscreen', type: 'CLEAR_CLIPBOARD' });
+    const res = (await ext.runtime.sendMessage(
+      text
+        ? { target: 'offscreen', type: 'WRITE_CLIPBOARD', text }
+        : { target: 'offscreen', type: 'CLEAR_CLIPBOARD' },
+    )) as { ok?: boolean } | undefined;
+    return Boolean(res?.ok);
   } catch (err) {
-    console.warn('Could not clear clipboard via offscreen document:', err);
+    console.warn('Could not access clipboard via offscreen document:', err);
+    return false;
   } finally {
     if (created) {
       try {
@@ -94,6 +104,10 @@ async function clearClipboardFromBackground(): Promise<void> {
       }
     }
   }
+}
+
+async function clearClipboardFromBackground(): Promise<void> {
+  await writeClipboardFromBackground('');
 }
 
 async function cancelClipboardClearInternal(): Promise<void> {
@@ -129,20 +143,22 @@ async function executeClipboardClear(
   });
 }
 
+async function scheduleClipboardClearInternal(delaySeconds: number): Promise<void> {
+  const delayMs = Math.max(1000, Math.round(delaySeconds * 1000));
+  const clearAt = Date.now() + delayMs;
+  if (clipboardClearTimer !== null) {
+    clearTimeout(clipboardClearTimer);
+    clipboardClearTimer = null;
+  }
+  await storageSessionSet({ [CLIPBOARD_CLEAR_AT_KEY]: clearAt });
+  await ext.alarms.create(CLIPBOARD_CLEAR_ALARM_NAME, { when: clearAt });
+  clipboardClearTimer = setTimeout(() => {
+    void executeClipboardClear({ expectedClearAt: clearAt });
+  }, delayMs);
+}
+
 async function scheduleClipboardClear(delaySeconds: number): Promise<void> {
-  await withClipboardQueue(async () => {
-    const delayMs = Math.max(1000, Math.round(delaySeconds * 1000));
-    const clearAt = Date.now() + delayMs;
-    if (clipboardClearTimer !== null) {
-      clearTimeout(clipboardClearTimer);
-      clipboardClearTimer = null;
-    }
-    await storageSessionSet({ [CLIPBOARD_CLEAR_AT_KEY]: clearAt });
-    await ext.alarms.create(CLIPBOARD_CLEAR_ALARM_NAME, { when: clearAt });
-    clipboardClearTimer = setTimeout(() => {
-      void executeClipboardClear({ expectedClearAt: clearAt });
-    }, delayMs);
-  });
+  await withClipboardQueue(() => scheduleClipboardClearInternal(delaySeconds));
 }
 
 interface CaptureCacheEntry {
@@ -411,6 +427,16 @@ async function registerContextMenus(): Promise<void> {
       title: 'Scan QR code with Authenticator',
       contexts: ['image'],
     });
+    ext.contextMenus.create({
+      id: CONTEXT_MENU_FILL_OTP,
+      title: 'Fill 2FA code',
+      contexts: ['editable'],
+    });
+    ext.contextMenus.create({
+      id: CONTEXT_MENU_COPY_OTP,
+      title: 'Copy 2FA code',
+      contexts: ['editable'],
+    });
   } catch (err) {
     console.warn('Context menu setup warning:', err);
   }
@@ -427,25 +453,53 @@ ext.runtime.onStartup?.addListener(() => {
 ext.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === CONTEXT_MENU_SCAN_IMAGE) {
     void handleContextMenuScanImage(info, tab);
+    return;
+  }
+  if (!tab?.id) return;
+
+  if (info.menuItemId === CONTEXT_MENU_FILL_OTP) {
+    void runTabOtpAction({
+      tabId: tab.id,
+      pageUrl: tab.url ?? info.pageUrl,
+      frameUrl: info.frameUrl,
+      preferredFrameId: typeof info.frameId === 'number' ? info.frameId : undefined,
+      mode: 'fill',
+    });
+  } else if (info.menuItemId === CONTEXT_MENU_COPY_OTP) {
+    void runTabOtpAction({
+      tabId: tab.id,
+      pageUrl: tab.url ?? info.pageUrl,
+      frameUrl: info.frameUrl,
+      preferredFrameId: typeof info.frameId === 'number' ? info.frameId : undefined,
+      mode: 'copy',
+    });
   }
 });
 
-async function handleInstantAutofillCommand(): Promise<void> {
-  const tab = await getActiveTab();
-  if (!tab?.id) return;
-
+async function runTabOtpAction(options: {
+  tabId: number;
+  pageUrl?: string;
+  frameUrl?: string;
+  preferredFrameId?: number;
+  mode: 'fill' | 'copy';
+}): Promise<void> {
   try {
     const state = await loadVaultState();
+    const isSubframeContext =
+      typeof options.preferredFrameId === 'number' &&
+      options.preferredFrameId > 0 &&
+      Boolean(options.frameUrl);
     const decision = resolveInstantAutofillAccount({
       locked: state.locked,
       accounts: state.accounts,
-      url: tab.url,
+      url: isSubframeContext ? options.frameUrl : options.pageUrl,
+      fallbackUrl: isSubframeContext ? options.pageUrl : options.frameUrl,
     });
 
     if (decision.status === 'unsupported_page') return;
     if (decision.status === 'locked') {
       await showPageToast(
-        tab.id,
+        options.tabId,
         'Authenticator is locked. Open the extension to unlock.',
         'warning',
       );
@@ -453,7 +507,7 @@ async function handleInstantAutofillCommand(): Promise<void> {
     }
     if (decision.status === 'no_match') {
       await showPageToast(
-        tab.id,
+        options.tabId,
         `No 2FA account matches ${decision.hostname}.`,
         'warning',
       );
@@ -461,32 +515,76 @@ async function handleInstantAutofillCommand(): Promise<void> {
     }
     if (decision.status === 'multiple_matches') {
       await showPageToast(
-        tab.id,
+        options.tabId,
         `${decision.accounts.length} accounts match ${decision.hostname}. Open Authenticator to choose one.`,
         'warning',
       );
       return;
     }
 
-    const { code } = await generateAccountCode(decision.account);
-    const result = await autofillCodeInTab(tab.id, code);
+    const { code, remainingSeconds } = await generateAccountCode(decision.account);
+
+    if (options.mode === 'fill') {
+      const result = await autofillCodeInTab(options.tabId, code, {
+        preferredFrameId: options.preferredFrameId,
+      });
+      if (state.encrypted && !state.locked) {
+        await touchVaultActivity({ force: true });
+      }
+
+      if (result.filled) {
+        await showPageToast(options.tabId, `Filled ${decision.account.issuer} code`, 'success');
+      } else {
+        await showPageToast(
+          options.tabId,
+          `No 2FA input box found on ${decision.hostname}. Open Authenticator to copy.`,
+          'warning',
+        );
+      }
+      return;
+    }
+
+    const clearDelay = computeClipboardClearDelaySeconds(
+      state.settings.clipboardClearSeconds,
+      decision.account.type === 'hotp' ? undefined : remainingSeconds,
+    );
+    const copied = await withClipboardQueue(async () => {
+      const ok = await writeClipboardFromBackground(code);
+      if (!ok) return false;
+      if (clearDelay !== null) {
+        await scheduleClipboardClearInternal(clearDelay);
+      } else {
+        await cancelClipboardClearInternal();
+      }
+      return true;
+    });
+    if (!copied) {
+      await showPageToast(
+        options.tabId,
+        'Could not copy 2FA code to clipboard.',
+        'error',
+      );
+      return;
+    }
+
     if (state.encrypted && !state.locked) {
       await touchVaultActivity({ force: true });
     }
-
-    if (result.filled) {
-      await showPageToast(tab.id, `Filled ${decision.account.issuer} code`, 'success');
-    } else {
-      await showPageToast(
-        tab.id,
-        `No 2FA input box found on ${decision.hostname}. Open Authenticator to copy.`,
-        'warning',
-      );
-    }
+    await showPageToast(options.tabId, `Copied ${decision.account.issuer} code`, 'success');
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Instant autofill failed';
-    await showPageToast(tab.id, msg, 'error');
+    const msg = err instanceof Error ? err.message : '2FA action failed';
+    await showPageToast(options.tabId, msg, 'error');
   }
+}
+
+async function handleInstantAutofillCommand(): Promise<void> {
+  const tab = await getActiveTab();
+  if (!tab?.id) return;
+  await runTabOtpAction({
+    tabId: tab.id,
+    pageUrl: tab.url,
+    mode: 'fill',
+  });
 }
 
 ext.commands?.onCommand.addListener((command) => {

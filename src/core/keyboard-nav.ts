@@ -111,29 +111,45 @@ export type InstantAutofillDecision =
   | { status: 'ready'; hostname: string; account: Account };
 
 /**
- * Decides whether a global instant-autofill shortcut (`Alt+Shift+A`) can
- * immediately fill a single unambiguous matching account on the active tab.
+ * Decides whether a global instant-autofill shortcut (`Alt+Shift+A`) or context menu
+ * action can immediately fill/copy a single unambiguous matching account on the active tab.
+ * Falls back to `fallbackUrl` (e.g., an embedded SSO iframe's URL) when the top page has no match.
  */
 export function resolveInstantAutofillAccount(options: {
   locked: boolean;
   accounts: Account[];
   url?: string | null;
+  fallbackUrl?: string | null;
 }): InstantAutofillDecision {
   if (options.locked) {
     return { status: 'locked' };
   }
 
-  const hostname = extractHostname(options.url);
-  if (!hostname) {
+  const primaryHost = extractHostname(options.url);
+  const secondaryHost = extractHostname(options.fallbackUrl);
+  if (!primaryHost && !secondaryHost) {
     return { status: 'unsupported_page' };
   }
 
-  const matches = getMatchingAccounts(options.accounts, hostname);
-  if (matches.length === 0) {
-    return { status: 'no_match', hostname };
+  if (primaryHost) {
+    const primaryMatches = getMatchingAccounts(options.accounts, primaryHost);
+    if (primaryMatches.length === 1) {
+      return { status: 'ready', hostname: primaryHost, account: primaryMatches[0] };
+    }
+    if (primaryMatches.length > 1) {
+      return { status: 'multiple_matches', hostname: primaryHost, accounts: primaryMatches };
+    }
   }
-  if (matches.length > 1) {
-    return { status: 'multiple_matches', hostname, accounts: matches };
+
+  if (secondaryHost && secondaryHost !== primaryHost) {
+    const secondaryMatches = getMatchingAccounts(options.accounts, secondaryHost);
+    if (secondaryMatches.length === 1) {
+      return { status: 'ready', hostname: secondaryHost, account: secondaryMatches[0] };
+    }
+    if (secondaryMatches.length > 1) {
+      return { status: 'multiple_matches', hostname: secondaryHost, accounts: secondaryMatches };
+    }
   }
-  return { status: 'ready', hostname, account: matches[0] };
+
+  return { status: 'no_match', hostname: primaryHost ?? secondaryHost! };
 }

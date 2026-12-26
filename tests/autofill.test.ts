@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   collectInputsDeep,
   fillOtpInDocument,
@@ -309,5 +309,111 @@ describe('multi-frame autofill ranking', () => {
 
     expect(ranked.map((r) => r.frameId)).toEqual([12, 9, 0, 5]);
     expect(pickBestAutofillFrame([{ frameId: 0, probe: { found: false, score: 0 } }])).toBeNull();
+  });
+});
+
+describe('autofillCodeInTab preferredFrameId', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('targets preferredFrameId first and returns without probing all frames when it fills', async () => {
+    const executeScript = vi.fn(async () => [{ frameId: 7 }]);
+    const sendMessage = vi.fn(async () => ({ filled: true, mode: 'single' }));
+    vi.stubGlobal('chrome', {
+      scripting: { executeScript },
+      tabs: { sendMessage },
+    });
+
+    const { autofillCodeInTab } = await import('../src/shared/autofill-client');
+    const res = await autofillCodeInTab(1, '482910', { preferredFrameId: 7 });
+
+    expect(res).toEqual({ filled: true, mode: 'single', frameId: 7 });
+    expect(executeScript).toHaveBeenCalledTimes(1);
+    expect(executeScript).toHaveBeenCalledWith({
+      target: { tabId: 1, frameIds: [7] },
+      files: ['content/autofill.js'],
+    });
+    expect(sendMessage).toHaveBeenCalledWith(
+      1,
+      { type: 'AUTH_AUTOFILL_CODE', code: '482910' },
+      { frameId: 7 },
+    );
+  });
+
+  it('falls back to allFrames probe-and-fill when preferredFrameId does not fill', async () => {
+    const executeScript = vi.fn(async (details: { target: { allFrames?: boolean; frameIds?: number[] } }) =>
+      details.target.allFrames ? [{ frameId: 0 }, { frameId: 9 }] : [{ frameId: 7 }],
+    );
+    const sendMessage = vi.fn(
+      async (
+        _tabId: number,
+        message: { type: string },
+        opts: { frameId: number },
+      ) => {
+        if (message.type === 'AUTH_AUTOFILL_CODE' && opts.frameId === 7) {
+          return { filled: false };
+        }
+        if (message.type === 'AUTH_PROBE_OTP' && opts.frameId === 9) {
+          return { found: true, score: 160, mode: 'single', hasFocus: true };
+        }
+        if (message.type === 'AUTH_PROBE_OTP') {
+          return { found: false, score: 0 };
+        }
+        if (message.type === 'AUTH_AUTOFILL_CODE' && opts.frameId === 9) {
+          return { filled: true, mode: 'single' };
+        }
+        return { filled: false };
+      },
+    );
+    vi.stubGlobal('chrome', {
+      scripting: { executeScript },
+      tabs: { sendMessage },
+    });
+
+    const { autofillCodeInTab } = await import('../src/shared/autofill-client');
+    const res = await autofillCodeInTab(1, '482910', { preferredFrameId: 7 });
+
+    expect(res).toEqual({ filled: true, mode: 'single', frameId: 9 });
+    expect(executeScript).toHaveBeenCalledTimes(2);
+    expect(executeScript).toHaveBeenLastCalledWith({
+      target: { tabId: 1, allFrames: true },
+      files: ['content/autofill.js'],
+    });
+  });
+
+  it('falls back to top-frame injection when allFrames rejects', async () => {
+    const executeScript = vi.fn(
+      async (details: { target: { allFrames?: boolean; frameIds?: number[] } }) => {
+        if (details.target.allFrames) {
+          throw new Error('Cannot access subframe');
+        }
+        return [{ frameId: 0 }];
+      },
+    );
+    const sendMessage = vi.fn(async (_tabId: number, message: { type: string }) => {
+      if (message.type === 'AUTH_PROBE_OTP') {
+        return { found: true, score: 120, mode: 'single', hasFocus: false };
+      }
+      return { filled: true, mode: 'single' };
+    });
+    vi.stubGlobal('chrome', {
+      scripting: { executeScript },
+      tabs: { sendMessage },
+    });
+
+    const { autofillCodeInTab } = await import('../src/shared/autofill-client');
+    const res = await autofillCodeInTab(1, '482910');
+
+    expect(res).toEqual({ filled: true, mode: 'single', frameId: 0 });
+    expect(executeScript).toHaveBeenNthCalledWith(1, {
+      target: { tabId: 1, allFrames: true },
+      files: ['content/autofill.js'],
+    });
+    expect(executeScript).toHaveBeenNthCalledWith(2, {
+      target: { tabId: 1 },
+      files: ['content/autofill.js'],
+    });
   });
 });
