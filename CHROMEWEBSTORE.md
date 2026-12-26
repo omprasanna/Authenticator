@@ -1,6 +1,6 @@
 # Store Listing Kit — Authenticator (Chrome Web Store, Edge Add-ons & Firefox AMO)
 
-> Last Updated: 2026-12-05
+> Last Updated: 2026-12-26 (v1.1.0)
 
 ## Store Listing
 
@@ -50,13 +50,17 @@ English
 | Asset | Dimensions | Status | Filename |
 |-------|-----------|--------|----------|
 | Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `public/icons/icon-128.png` |
+| Edge Extension Logo | 300×300 PNG | ✅ Ready | `store-assets/logo-300x300.png` |
 | Toolbar Icon 16px | 16×16 PNG | ✅ Ready | `public/icons/icon-16.png` |
 | Toolbar Icon 32px | 32×32 PNG | ✅ Ready | `public/icons/icon-32.png` |
 | Toolbar Icon 48px | 48×48 PNG | ✅ Ready | `public/icons/icon-48.png` |
-| Screenshot 1 [REQUIRED] | 1280×800 or 640×400 | ⬜ Capture after load | Popup showing matched website & live countdown codes |
-| Screenshot 2 [RECOMMENDED] | 1280×800 or 640×400 | ⬜ Capture after load | Live drag-to-select QR capture overlay on a 2FA setup page |
-| Screenshot 3 [RECOMMENDED] | 1280×800 or 640×400 | ⬜ Capture after load | Full-page Vault Manager (encryption, backup, Google migration QR) |
-| Small Promo Tile [RECOMMENDED] | 440×280 | ⬜ Optional | |
+| Screenshot 1 [REQUIRED] | 1280×800 PNG (Firefox: 2400×1800) | ✅ Ready | `store-assets/screenshot-1-popup-autofill-1280x800.png` |
+| Screenshot 2 [RECOMMENDED] | 1280×800 PNG (Firefox: 2400×1800) | ✅ Ready | `store-assets/screenshot-2-qr-capture-1280x800.png` |
+| Screenshot 3 [RECOMMENDED] | 1280×800 PNG (Firefox: 2400×1800) | ✅ Ready | `store-assets/screenshot-3-vault-manager-1280x800.png` |
+| Screenshot 4 [RECOMMENDED] | 1280×800 PNG (Firefox: 2400×1800) | ✅ Ready | `store-assets/screenshot-4-privacy-compact-recovery-1280x800.png` |
+| Screenshot 5 [RECOMMENDED] | 1280×800 PNG (Firefox: 2400×1800) | ✅ Ready | `store-assets/screenshot-5-health-bulk-i18n-1280x800.png` |
+| Small Promo Tile [RECOMMENDED] | 440×280 PNG | ✅ Ready | `store-assets/promo-small-440x280.png` |
+| Large Promo Tile [OPTIONAL] | 1400×560 PNG | ✅ Ready | `store-assets/promo-large-1400x560.png` |
 
 ---
 
@@ -109,14 +113,14 @@ Publish `PRIVACY.md` via GitHub (e.g., `https://github.com/<your-username>/Authe
 ## Multi-Store Submission Notes
 
 ### Microsoft Edge Add-ons (Free!)
-- Upload `release/authenticator-v1.0.0-chromium.zip` at Partner Center (no registration fee).
+- Upload `release/authenticator-v1.1.0-chromium.zip` at Partner Center (no registration fee).
 
 ### Mozilla Firefox Add-ons (AMO — Free!)
-- Update `browser_specific_settings.gecko.id` in `manifests/firefox.json` if you want a custom add-on ID, then rebuild and upload `release/authenticator-v1.0.0-firefox.zip`.
-- Upload source code archive when submitting minified builds to AMO, noting build steps: `npm ci && npm run build:firefox`.
+- Update `browser_specific_settings.gecko.id` in `manifests/firefox.json` if you want a custom add-on ID, then rebuild and upload `release/authenticator-v1.1.0-firefox.zip`.
+- Upload `release/authenticator-v1.1.0-source.zip` when submitting minified builds to AMO, noting build steps: `npm ci && npm run build:firefox`.
 
 ### GitHub Releases (Free!)
-- Attach both `release/authenticator-v1.0.0-chromium.zip` and `release/authenticator-v1.0.0-firefox.zip` to each GitHub Release.
+- Attach `release/authenticator-v1.1.0-chromium.zip`, `release/authenticator-v1.1.0-firefox.zip`, and `release/authenticator-v1.1.0-source.zip` to each GitHub Release.
 
 ---
 
@@ -124,4 +128,5 @@ Publish `PRIVACY.md` via GitHub (e.g., `https://github.com/<your-username>/Authe
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 1.1.0 | 2026-12-26 | Privacy Mode, recovery codes & notes, 30-day Trash bin, clipboard auto-clear, backup reminders, multi-frame Shadow DOM autofill & keyboard nav, context menu Fill/Copy, opt-in zero-knowledge browser sync, RFC 7914 scrypt & multi-app/encrypted backup importers, printable Emergency Sheet, selective export, local brand icons/custom colors/cached favicons, Compact View, Vault Manager bulk actions, Vault Health & TOTP clock offset, and 6-locale i18n (`en`, `es`, `fr`, `de`, `hi`, `ja`). | Published |
 | 1.0.0 | 2026-12-05 | Initial release: TOTP/HOTP/Steam Guard, live screen QR capture, QR image upload/paste, right-click QR scan, smart domain matching, one-click autofill, AES-256-GCM vault encryption & auto-lock, encrypted backups & Google Authenticator migration. | Ready |
