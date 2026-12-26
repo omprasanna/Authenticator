@@ -52,6 +52,8 @@ export interface Settings {
   backupRemindersEnabled: boolean;
   /** Opt-in zero-knowledge browser sync (requires vault encryption) */
   syncEnabled: boolean;
+  /** Use a tighter single-line row layout in the popup for large vaults */
+  compactMode: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -62,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboardClearSeconds: 0,
   backupRemindersEnabled: true,
   syncEnabled: false,
+  compactMode: false,
 };
 
 export interface SyncEnvelopeMeta {

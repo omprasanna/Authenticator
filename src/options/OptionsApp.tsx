@@ -1613,6 +1613,23 @@ export function OptionsApp() {
 
                 <div className="toggle-row">
                   <div>
+                    <label htmlFor="compact-mode-toggle">Compact / Dense View</label>
+                    <small>
+                      Use a tighter single-line row layout in the popup to view more accounts at once.
+                    </small>
+                  </div>
+                  <input
+                    id="compact-mode-toggle"
+                    type="checkbox"
+                    checked={settings.compactMode}
+                    onChange={(e) =>
+                      void handleUpdateSettings({ compactMode: e.target.checked })
+                    }
+                  />
+                </div>
+
+                <div className="toggle-row">
+                  <div>
                     <label>Cached Site Icons ({Object.keys(faviconCache).length})</label>
                     <small>
                       Fallback favicons captured locally from matching active tabs (stored only on this device, never synced or fetched remotely when opening the popup).

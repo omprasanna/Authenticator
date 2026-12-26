@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { formatMaskedOtpDisplay, formatOtpDisplay, type GeneratedCodeInfo } from '../../core/otp';
 import { getRecoveryCodeStats } from '../../core/recovery-codes';
 import type { Account } from '../../core/types';
@@ -9,6 +10,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   KeyIcon,
+  MoreVerticalIcon,
   PinIcon,
   QrIcon,
   RefreshIcon,
@@ -26,6 +28,7 @@ interface AccountRowProps {
   showNextCode: boolean;
   privacyMode?: boolean;
   revealed?: boolean;
+  compact?: boolean;
   canAutofill: boolean;
   draggable?: boolean;
   isDragging?: boolean;
@@ -56,6 +59,7 @@ export function AccountRow({
   showNextCode,
   privacyMode = false,
   revealed = false,
+  compact = false,
   canAutofill,
   draggable = false,
   isDragging = false,
@@ -74,6 +78,12 @@ export function AccountRow({
   onDrop,
   onDragEnd,
 }: AccountRowProps) {
+  const [actionsOpen, setActionsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!compact) setActionsOpen(false);
+  }, [compact]);
+
   const code = codeInfo?.code ?? '------';
   const formatted = formatOtpDisplay(code, account.type);
   const isMasked = Boolean(privacyMode && !revealed && code !== 'ERROR');
@@ -112,9 +122,77 @@ export function AccountRow({
         ? { color: 'var(--accent)' }
         : undefined;
 
+  const toolButtons = (
+    <>
+      <button
+        type="button"
+        className="btn-icon"
+        title={account.pinned ? 'Unpin account' : 'Pin account'}
+        aria-label={account.pinned ? 'Unpin account' : 'Pin account'}
+        onClick={() => onTogglePin(account)}
+        style={account.pinned ? { color: 'var(--accent)' } : undefined}
+      >
+        <PinIcon size={13} />
+      </button>
+      <button
+        type="button"
+        className="btn-icon"
+        title={recoveryTitle}
+        aria-label={recoveryTitle}
+        onClick={() => {
+          setActionsOpen(false);
+          onOpenRecovery(account);
+        }}
+        style={recoveryColorStyle}
+      >
+        <KeyIcon size={13} />
+      </button>
+      <button
+        type="button"
+        className="btn-icon"
+        title="Show QR code"
+        aria-label="Show QR code"
+        onClick={() => {
+          setActionsOpen(false);
+          onShowQr(account);
+        }}
+      >
+        <QrIcon size={13} />
+      </button>
+      <button
+        type="button"
+        className="btn-icon"
+        title="Edit account"
+        aria-label="Edit account"
+        onClick={() => {
+          setActionsOpen(false);
+          onEdit(account);
+        }}
+      >
+        <EditIcon size={13} />
+      </button>
+      <button
+        type="button"
+        className="btn-icon"
+        title="Delete account"
+        aria-label="Delete account"
+        onClick={() => {
+          setActionsOpen(false);
+          onDelete(account);
+        }}
+      >
+        <TrashIcon size={13} />
+      </button>
+    </>
+  );
+
+  const compactRadius = 8;
+  const compactCircumference = 2 * Math.PI * compactRadius;
+  const compactStrokeDashoffset = compactCircumference * (1 - progress);
+
   return (
     <div
-      className={`account-row${matched ? ' matched' : ''}${selected ? ' selected' : ''}${isDragging ? ' dragging' : ''}${isDragOver ? ' drag-over' : ''}`}
+      className={`account-row${compact ? ' compact' : ''}${matched ? ' matched' : ''}${selected ? ' selected' : ''}${isDragging ? ' dragging' : ''}${isDragOver ? ' drag-over' : ''}`}
       data-selected={selected ? 'true' : undefined}
       draggable={draggable}
       onDragStart={() => onDragStart?.(account.id)}
@@ -130,188 +208,311 @@ export function AccountRow({
       }}
       onDragEnd={() => onDragEnd?.()}
     >
-      <div className="row-top">
-        <AccountAvatar account={account} faviconUrl={faviconUrl} />
-
-        <div className="account-meta">
-          <div className="issuer-line">
-            <span className="issuer-name" title={account.issuer}>
-              {account.issuer}
-            </span>
-            {account.type !== 'totp' && (
-              <span className="type-tag">{account.type}</span>
-            )}
-            {account.folder && (
-              <span className="type-tag folder-tag" title={account.folder}>
-                {account.folder}
-              </span>
-            )}
-            {recoveryStats.total > 0 && (
-              <span
-                className={`type-tag${recoveryStats.unused === 0 ? ' warn-tag' : ''}`}
-                title={`${recoveryStats.unused} of ${recoveryStats.total} recovery codes unused`}
+      {compact ? (
+        <>
+          <div className="compact-main">
+            {shortcutNumber !== undefined && (
+              <kbd
+                className="shortcut-kbd compact-kbd"
+                aria-hidden="true"
+                title={`Press ${shortcutNumber} to copy`}
               >
-                {recoveryStats.unused}/{recoveryStats.total}
-              </span>
+                {shortcutNumber}
+              </kbd>
             )}
+            <AccountAvatar account={account} faviconUrl={faviconUrl} size={22} />
+
+            <div className="account-meta">
+              <div className="issuer-line">
+                <span className="issuer-name" title={account.issuer}>
+                  {account.issuer}
+                </span>
+                {account.pinned && <PinIcon size={10} className="compact-pin-mark" />}
+              </div>
+              <div className="account-label" title={account.label}>
+                {account.label}
+              </div>
+            </div>
+
+            <div className="compact-right">
+              <button
+                type="button"
+                className="code-btn compact-code-btn"
+                title={
+                  isMasked
+                    ? 'Click to copy hidden code'
+                    : showNextCode && isUrgent && displayNextCode
+                      ? `Click to copy (Next: ${displayNextCode})`
+                      : 'Click to copy code'
+                }
+                aria-label={
+                  isMasked
+                    ? `Copy hidden ${account.issuer} code`
+                    : `Copy ${account.issuer} code`
+                }
+                onClick={() => onCopy(account, code)}
+              >
+                {copied ? (
+                  <span className="copied-pill compact-copied">
+                    <CheckIcon size={11} /> Copied
+                  </span>
+                ) : (
+                  <span
+                    className={`otp-digits compact-digits${isMasked ? ' masked' : ''}${isUrgent ? ' urgent' : isWarning ? ' warning' : ''}`}
+                  >
+                    {displayCode}
+                  </span>
+                )}
+              </button>
+
+              {privacyMode && code !== 'ERROR' && (
+                <button
+                  type="button"
+                  className={`btn-icon compact-icon-btn${revealed ? ' active' : ''}`}
+                  title={revealed ? 'Hide code' : 'Reveal code'}
+                  aria-label={
+                    revealed
+                      ? `Hide ${account.issuer} code`
+                      : `Reveal ${account.issuer} code`
+                  }
+                  aria-pressed={revealed}
+                  onClick={() => onToggleReveal?.(account.id)}
+                >
+                  {revealed ? <EyeOffIcon size={12} /> : <EyeIcon size={12} />}
+                </button>
+              )}
+
+              {canAutofill && (
+                <button
+                  type="button"
+                  className={`autofill-btn compact-fill-btn${matched ? ' primary' : ''}`}
+                  title="Fill code into current webpage (Shift+Enter or Alt+Shift+A)"
+                  aria-label={`Fill ${account.issuer} code`}
+                  onClick={() => onAutofill(account, code)}
+                >
+                  <BoltIcon size={11} />
+                </button>
+              )}
+
+              {account.type === 'hotp' ? (
+                <button
+                  type="button"
+                  className="btn-icon compact-icon-btn"
+                  title="Generate next HOTP code"
+                  aria-label="Generate next HOTP code"
+                  onClick={() => onIncrementHotp(account)}
+                >
+                  <RefreshIcon size={12} />
+                </button>
+              ) : (
+                <div className="ring-wrap compact-ring" title={`${remaining}s remaining`}>
+                  <svg className="ring-svg" width="20" height="20" viewBox="0 0 20 20">
+                    <circle
+                      cx="10"
+                      cy="10"
+                      r={compactRadius}
+                      fill="none"
+                      stroke="var(--border-subtle)"
+                      strokeWidth="2"
+                    />
+                    <circle
+                      cx="10"
+                      cy="10"
+                      r={compactRadius}
+                      fill="none"
+                      stroke={ringColor}
+                      strokeWidth="2"
+                      strokeDasharray={compactCircumference}
+                      strokeDashoffset={compactStrokeDashoffset}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span className="ring-text">{remaining}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className={`btn-icon compact-icon-btn${actionsOpen ? ' active' : ''}`}
+                title={actionsOpen ? 'Hide actions' : 'Account actions'}
+                aria-label={
+                  actionsOpen
+                    ? `Hide ${account.issuer} actions`
+                    : `More actions for ${account.issuer}`
+                }
+                aria-expanded={actionsOpen}
+                onClick={() => setActionsOpen((prev) => !prev)}
+              >
+                <MoreVerticalIcon size={13} />
+              </button>
+            </div>
           </div>
-          <div className="account-label" title={account.label}>
-            {account.label}
-          </div>
-        </div>
 
-        <div className="row-tools">
-          <button
-            type="button"
-            className="btn-icon"
-            title={account.pinned ? 'Unpin account' : 'Pin account'}
-            aria-label={account.pinned ? 'Unpin account' : 'Pin account'}
-            onClick={() => onTogglePin(account)}
-            style={account.pinned ? { color: 'var(--accent)' } : undefined}
-          >
-            <PinIcon size={13} />
-          </button>
-          <button
-            type="button"
-            className="btn-icon"
-            title={recoveryTitle}
-            aria-label={recoveryTitle}
-            onClick={() => onOpenRecovery(account)}
-            style={recoveryColorStyle}
-          >
-            <KeyIcon size={13} />
-          </button>
-          <button
-            type="button"
-            className="btn-icon"
-            title="Show QR code"
-            aria-label="Show QR code"
-            onClick={() => onShowQr(account)}
-          >
-            <QrIcon size={13} />
-          </button>
-          <button
-            type="button"
-            className="btn-icon"
-            title="Edit account"
-            aria-label="Edit account"
-            onClick={() => onEdit(account)}
-          >
-            <EditIcon size={13} />
-          </button>
-          <button
-            type="button"
-            className="btn-icon"
-            title="Delete account"
-            aria-label="Delete account"
-            onClick={() => onDelete(account)}
-          >
-            <TrashIcon size={13} />
-          </button>
-        </div>
-      </div>
-
-      <div className="row-bottom">
-        {shortcutNumber !== undefined && (
-          <kbd className="shortcut-kbd" aria-hidden="true" title={`Press ${shortcutNumber} to copy`}>
-            {shortcutNumber}
-          </kbd>
-        )}
-        <button
-          type="button"
-          className="code-btn"
-          title={isMasked ? 'Click to copy hidden code' : 'Click to copy code'}
-          aria-label={
-            isMasked
-              ? `Copy hidden ${account.issuer} code`
-              : `Copy ${account.issuer} code`
-          }
-          onClick={() => onCopy(account, code)}
-        >
-          <span
-            className={`otp-digits${isMasked ? ' masked' : ''}${isUrgent ? ' urgent' : isWarning ? ' warning' : ''}`}
-          >
-            {displayCode}
-          </span>
-          {copied ? (
-            <span className="copied-pill">
-              <CheckIcon size={12} /> Copied
-            </span>
-          ) : showNextCode && isUrgent && displayNextCode ? (
-            <span className="next-code-hint">
-              Next {displayNextCode}
-            </span>
-          ) : null}
-        </button>
-
-        <div className="code-actions">
-          {privacyMode && code !== 'ERROR' && (
-            <button
-              type="button"
-              className={`btn-icon reveal-btn${revealed ? ' active' : ''}`}
-              title={revealed ? 'Hide code' : 'Reveal code'}
-              aria-label={
-                revealed
-                  ? `Hide ${account.issuer} code`
-                  : `Reveal ${account.issuer} code`
-              }
-              aria-pressed={revealed}
-              onClick={() => onToggleReveal?.(account.id)}
-            >
-              {revealed ? <EyeOffIcon size={13} /> : <EyeIcon size={13} />}
-            </button>
-          )}
-
-          {canAutofill && (
-            <button
-              type="button"
-              className={`autofill-btn${matched ? ' primary' : ''}`}
-              title="Fill code into current webpage (Shift+Enter or Alt+Shift+A)"
-              onClick={() => onAutofill(account, code)}
-            >
-              <BoltIcon size={11} />
-              Fill
-            </button>
-          )}
-
-          {account.type === 'hotp' ? (
-            <button
-              type="button"
-              className="btn-icon"
-              title="Generate next HOTP code"
-              aria-label="Generate next HOTP code"
-              onClick={() => onIncrementHotp(account)}
-            >
-              <RefreshIcon size={14} />
-            </button>
-          ) : (
-            <div className="ring-wrap" title={`${remaining}s remaining`}>
-              <svg className="ring-svg" width="26" height="26" viewBox="0 0 26 26">
-                <circle
-                  cx="13"
-                  cy="13"
-                  r={radius}
-                  fill="none"
-                  stroke="var(--border-subtle)"
-                  strokeWidth="2.5"
-                />
-                <circle
-                  cx="13"
-                  cy="13"
-                  r={radius}
-                  fill="none"
-                  stroke={ringColor}
-                  strokeWidth="2.5"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={strokeDashoffset}
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span className="ring-text">{remaining}</span>
+          {actionsOpen && (
+            <div className="compact-drawer">
+              <div className="compact-drawer-meta">
+                {account.type !== 'totp' && (
+                  <span className="type-tag">{account.type}</span>
+                )}
+                {account.folder && (
+                  <span className="type-tag folder-tag" title={account.folder}>
+                    {account.folder}
+                  </span>
+                )}
+                {recoveryStats.total > 0 && (
+                  <span
+                    className={`type-tag${recoveryStats.unused === 0 ? ' warn-tag' : ''}`}
+                    title={`${recoveryStats.unused} of ${recoveryStats.total} recovery codes unused`}
+                  >
+                    {recoveryStats.unused}/{recoveryStats.total}
+                  </span>
+                )}
+                {showNextCode && isUrgent && displayNextCode && (
+                  <span className="next-code-hint">Next {displayNextCode}</span>
+                )}
+              </div>
+              <div className="row-tools compact-drawer-tools">{toolButtons}</div>
             </div>
           )}
-        </div>
-      </div>
+        </>
+      ) : (
+        <>
+          <div className="row-top">
+            <AccountAvatar account={account} faviconUrl={faviconUrl} />
+
+            <div className="account-meta">
+              <div className="issuer-line">
+                <span className="issuer-name" title={account.issuer}>
+                  {account.issuer}
+                </span>
+                {account.type !== 'totp' && (
+                  <span className="type-tag">{account.type}</span>
+                )}
+                {account.folder && (
+                  <span className="type-tag folder-tag" title={account.folder}>
+                    {account.folder}
+                  </span>
+                )}
+                {recoveryStats.total > 0 && (
+                  <span
+                    className={`type-tag${recoveryStats.unused === 0 ? ' warn-tag' : ''}`}
+                    title={`${recoveryStats.unused} of ${recoveryStats.total} recovery codes unused`}
+                  >
+                    {recoveryStats.unused}/{recoveryStats.total}
+                  </span>
+                )}
+              </div>
+              <div className="account-label" title={account.label}>
+                {account.label}
+              </div>
+            </div>
+
+            <div className="row-tools">{toolButtons}</div>
+          </div>
+
+          <div className="row-bottom">
+            {shortcutNumber !== undefined && (
+              <kbd className="shortcut-kbd" aria-hidden="true" title={`Press ${shortcutNumber} to copy`}>
+                {shortcutNumber}
+              </kbd>
+            )}
+            <button
+              type="button"
+              className="code-btn"
+              title={isMasked ? 'Click to copy hidden code' : 'Click to copy code'}
+              aria-label={
+                isMasked
+                  ? `Copy hidden ${account.issuer} code`
+                  : `Copy ${account.issuer} code`
+              }
+              onClick={() => onCopy(account, code)}
+            >
+              <span
+                className={`otp-digits${isMasked ? ' masked' : ''}${isUrgent ? ' urgent' : isWarning ? ' warning' : ''}`}
+              >
+                {displayCode}
+              </span>
+              {copied ? (
+                <span className="copied-pill">
+                  <CheckIcon size={12} /> Copied
+                </span>
+              ) : showNextCode && isUrgent && displayNextCode ? (
+                <span className="next-code-hint">
+                  Next {displayNextCode}
+                </span>
+              ) : null}
+            </button>
+
+            <div className="code-actions">
+              {privacyMode && code !== 'ERROR' && (
+                <button
+                  type="button"
+                  className={`btn-icon reveal-btn${revealed ? ' active' : ''}`}
+                  title={revealed ? 'Hide code' : 'Reveal code'}
+                  aria-label={
+                    revealed
+                      ? `Hide ${account.issuer} code`
+                      : `Reveal ${account.issuer} code`
+                  }
+                  aria-pressed={revealed}
+                  onClick={() => onToggleReveal?.(account.id)}
+                >
+                  {revealed ? <EyeOffIcon size={13} /> : <EyeIcon size={13} />}
+                </button>
+              )}
+
+              {canAutofill && (
+                <button
+                  type="button"
+                  className={`autofill-btn${matched ? ' primary' : ''}`}
+                  title="Fill code into current webpage (Shift+Enter or Alt+Shift+A)"
+                  onClick={() => onAutofill(account, code)}
+                >
+                  <BoltIcon size={11} />
+                  Fill
+                </button>
+              )}
+
+              {account.type === 'hotp' ? (
+                <button
+                  type="button"
+                  className="btn-icon"
+                  title="Generate next HOTP code"
+                  aria-label="Generate next HOTP code"
+                  onClick={() => onIncrementHotp(account)}
+                >
+                  <RefreshIcon size={14} />
+                </button>
+              ) : (
+                <div className="ring-wrap" title={`${remaining}s remaining`}>
+                  <svg className="ring-svg" width="26" height="26" viewBox="0 0 26 26">
+                    <circle
+                      cx="13"
+                      cy="13"
+                      r={radius}
+                      fill="none"
+                      stroke="var(--border-subtle)"
+                      strokeWidth="2.5"
+                    />
+                    <circle
+                      cx="13"
+                      cy="13"
+                      r={radius}
+                      fill="none"
+                      stroke={ringColor}
+                      strokeWidth="2.5"
+                      strokeDasharray={circumference}
+                      strokeDashoffset={strokeDashoffset}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span className="ring-text">{remaining}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

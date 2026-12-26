@@ -233,6 +233,7 @@ describe('settings persistence', () => {
     const emptyDefaults = await getSettings();
     expect(emptyDefaults.privacyMode).toBe(false);
     expect(emptyDefaults.clipboardClearSeconds).toBe(0);
+    expect(emptyDefaults.compactMode).toBe(false);
 
     local.store.set('authenticator_settings_v1', {
       theme: 'dark',
@@ -249,6 +250,7 @@ describe('settings persistence', () => {
       clipboardClearSeconds: 0,
       backupRemindersEnabled: true,
       syncEnabled: false,
+      compactMode: false,
     });
   });
 
@@ -256,7 +258,11 @@ describe('settings persistence', () => {
     const { getSettings, saveSettings } = await import('../src/shared/vault-store');
 
     await saveSettings({ theme: 'light', autoLockMinutes: 5 });
-    const updated = await saveSettings({ privacyMode: true, clipboardClearSeconds: -1 });
+    const updated = await saveSettings({
+      privacyMode: true,
+      clipboardClearSeconds: -1,
+      compactMode: true,
+    });
 
     expect(updated).toEqual({
       theme: 'light',
@@ -266,6 +272,7 @@ describe('settings persistence', () => {
       clipboardClearSeconds: -1,
       backupRemindersEnabled: true,
       syncEnabled: false,
+      compactMode: true,
     });
 
     const updatedFixed = await saveSettings({ clipboardClearSeconds: 30 });
@@ -274,6 +281,7 @@ describe('settings persistence', () => {
     const reloaded = await getSettings();
     expect(reloaded.privacyMode).toBe(true);
     expect(reloaded.clipboardClearSeconds).toBe(30);
+    expect(reloaded.compactMode).toBe(true);
     expect(reloaded.theme).toBe('light');
     expect(reloaded.autoLockMinutes).toBe(5);
   });

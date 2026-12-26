@@ -30,6 +30,7 @@ import {
   saveFaviconForHost,
 } from '../shared/favicon-store';
 import {
+  CompactListIcon,
   EyeIcon,
   EyeOffIcon,
   LockIcon,
@@ -502,6 +503,14 @@ export function App() {
     );
   }
 
+  async function handleToggleCompactMode(): Promise<void> {
+    const next = await saveSettings({ compactMode: !settings.compactMode });
+    setSettings(next);
+    flashStatus(
+      next.compactMode ? 'Compact View enabled' : 'Comfortable View enabled',
+    );
+  }
+
   function handleToggleReveal(accountId: string): void {
     setRevealedIds((prev) => {
       const next = new Set(prev);
@@ -811,18 +820,38 @@ export function App() {
         <>
           {accounts.length > 0 && (
             <div className="search-bar-wrap">
-              <div className="search-box">
-                <span className="search-icon">
-                  <SearchIcon size={13} />
-                </span>
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  className="search-input"
-                  placeholder="Search accounts or domains… (/)"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
+              <div className="search-row">
+                <div className="search-box">
+                  <span className="search-icon">
+                    <SearchIcon size={13} />
+                  </span>
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    className="search-input"
+                    placeholder="Search accounts or domains… (/)"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className={`btn-icon density-toggle${settings.compactMode ? ' active' : ''}`}
+                  title={
+                    settings.compactMode
+                      ? 'Switch to Comfortable View'
+                      : 'Switch to Compact / Dense View'
+                  }
+                  aria-label={
+                    settings.compactMode
+                      ? 'Switch to Comfortable View'
+                      : 'Switch to Compact View'
+                  }
+                  aria-pressed={settings.compactMode}
+                  onClick={() => void handleToggleCompactMode()}
+                >
+                  <CompactListIcon size={14} />
+                </button>
               </div>
 
               {(folders.length > 0 || accounts.some((a) => a.pinned)) && (
@@ -919,7 +948,7 @@ export function App() {
             </div>
           ) : null}
 
-          <main className="account-scroll">
+          <main className={`account-scroll${settings.compactMode ? ' compact' : ''}`}>
             {accounts.length === 0 ? (
               <div className="empty-state">
                 <div className="empty-icon">
@@ -978,6 +1007,7 @@ export function App() {
                         showNextCode={settings.showNextCode}
                         privacyMode={settings.privacyMode}
                         revealed={revealedIds.has(acc.id)}
+                        compact={settings.compactMode}
                         canAutofill={canAutofill}
                         onCopy={(a, c) => void handleCopy(a, c)}
                         onAutofill={(a, c) => void handleAutofill(a, c)}
@@ -1015,6 +1045,7 @@ export function App() {
                         showNextCode={settings.showNextCode}
                         privacyMode={settings.privacyMode}
                         revealed={revealedIds.has(acc.id)}
+                        compact={settings.compactMode}
                         canAutofill={canAutofill}
                         draggable={canReorder}
                         isDragging={dragId === acc.id}
