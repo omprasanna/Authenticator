@@ -101,8 +101,6 @@ describe('Vault & Backup AES-256-GCM Cryptography', () => {
       header: { slots: [], params: {} },
       db: 'base64-encrypted-blob',
     });
-    const aegisRes = await parseImportText(encryptedAegis);
-    expect(aegisRes.accounts).toHaveLength(0);
-    expect(aegisRes.errors[0]).toContain('Encrypted Aegis');
+    await expect(parseImportText(encryptedAegis)).rejects.toThrow('PASSWORD_REQUIRED');
   });
 });

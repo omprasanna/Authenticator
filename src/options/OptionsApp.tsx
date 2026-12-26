@@ -1189,15 +1189,15 @@ export function OptionsApp() {
                 <div className="card">
                   <h2>Import Accounts</h2>
                   <p className="card-desc">
-                    Supports Authenticator encrypted backups (<code>.authbackup.json</code>), Google Authenticator migration QR images or URIs, Aegis JSON, 2FAS JSON, and <code>otpauth://</code> text lists.
+                    Supports Authenticator encrypted backups (<code>.authbackup.json</code>), Aegis JSON (plain &amp; encrypted), 2FAS backups (plain &amp; encrypted <code>.2fas</code>), Google Authenticator migration QRs/URIs, Ente Auth, Bitwarden / Vaultwarden (JSON/CSV), 1Password (JSON/CSV), KeePassXC (CSV/XML), Proton Authenticator JSON, and <code>otpauth://</code> text lists.
                   </p>
 
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
                     <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
-                      <UploadIcon size={14} /> Import Backup / JSON / .txt File
+                      <UploadIcon size={14} /> Import Backup / JSON / CSV / XML / .txt
                       <input
                         type="file"
-                        accept=".json,.txt,.authbackup"
+                        accept=".json,.txt,.authbackup,.2fas,.csv,.xml,.data"
                         hidden
                         onChange={(e) => {
                           const file = e.target.files?.[0];
@@ -1228,11 +1228,11 @@ export function OptionsApp() {
                   </div>
 
                   <div className="field">
-                    <label htmlFor="import-paste">Or paste JSON / otpauth:// / otpauth-migration:// URIs</label>
+                    <label htmlFor="import-paste">Or paste JSON / CSV / XML / otpauth:// / otpauth-migration:// data</label>
                     <textarea
                       id="import-paste"
                       className="textarea"
-                      placeholder="otpauth://totp/..."
+                      placeholder="Paste JSON, CSV, XML, otpauth://, or otpauth-migration:// data..."
                       value={importText}
                       onChange={(e) => setImportText(e.target.value)}
                     />
