@@ -12,6 +12,7 @@ import { createAccountFromParsed, mergeImportedAccounts } from '../core/importer
 import { resolvePopupShortcut, stepSelectionIndex } from '../core/keyboard-nav';
 import { generateAccountCode, type GeneratedCodeInfo } from '../core/otp';
 import { formatTimeOffset } from '../core/vault-health';
+import { PASSKEY_UNLOCK_KEY } from '../core/passkey-unlock';
 import type { MessageKey } from '../core/i18n';
 import { applyDocumentLanguage, t } from '../shared/i18n';
 import { parseScannedQrPayload } from '../core/qr-decode';
@@ -58,6 +59,7 @@ import {
   snoozeBackupReminder,
   touchVaultActivity,
   unlockVault,
+  unlockVaultWithPasskey,
 } from '../shared/vault-store';
 import { AccountRow } from './components/AccountRow';
 import { AddAccountModal } from './components/AddAccountModal';
@@ -70,6 +72,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [encrypted, setEncrypted] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [passkeyEnabled, setPasskeyEnabled] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [trash, setTrash] = useState<TrashedAccount[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -134,6 +137,7 @@ export function App() {
     ]);
     setEncrypted(state.encrypted);
     setLocked(state.locked);
+    setPasskeyEnabled(state.passkeyEnabled);
     setAccounts(state.accounts);
     setTrash(state.trash);
     setSettings(state.settings);
@@ -194,7 +198,8 @@ export function App() {
           'authenticator_backup_meta_v1' in changes ||
           'authenticator_session_aes_jwk' in changes ||
           'authenticator_pending_scans' in changes ||
-          FAVICON_CACHE_KEY in changes
+          FAVICON_CACHE_KEY in changes ||
+          PASSKEY_UNLOCK_KEY in changes
         ) {
           void refreshState();
         }
@@ -363,6 +368,18 @@ export function App() {
     await unlockVault(passphrase);
     await sendRuntimeMessage({ type: 'RESET_AUTOLOCK' });
     await refreshState();
+  }
+
+  async function handleUnlockWithPasskey(): Promise<void> {
+    await unlockVaultWithPasskey();
+    await sendRuntimeMessage({ type: 'RESET_AUTOLOCK' });
+    await refreshState();
+  }
+
+  function openUnlockTab(): void {
+    void ext.tabs
+      .create({ url: ext.runtime.getURL('options/index.html#unlock') })
+      .catch(() => openOptionsPage());
   }
 
   async function handleLock(): Promise<void> {
@@ -833,7 +850,10 @@ export function App() {
         <UnlockView
           pendingCount={pendingScans.length}
           language={settings.language}
+          passkeyEnabled={passkeyEnabled}
           onUnlock={handleUnlock}
+          onUnlockWithPasskey={handleUnlockWithPasskey}
+          onOpenTabUnlock={openUnlockTab}
         />
       ) : (
         <>

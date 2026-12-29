@@ -685,6 +685,42 @@ body {
   margin-top: 14px;
 }
 
+.unlock-passkey-box {
+  width: 100%;
+  max-width: 270px;
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.unlock-passkey-box + .unlock-form {
+  margin-top: 6px;
+}
+
+.unlock-tab-link {
+  font-size: 11px;
+}
+
+.unlock-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.unlock-divider::before,
+.unlock-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+}
+
 /* Footer status bar */
 .popup-footer {
   display: flex;

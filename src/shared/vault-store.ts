@@ -12,6 +12,7 @@ import {
   unpackEncryptedVaultFromSync,
 } from '../core/sync-chunks';
 import {
+  base64ToBytes,
   decryptVaultWithKey,
   decryptVaultWithPassphrase,
   encryptVaultWithKey,
@@ -19,6 +20,12 @@ import {
   exportSessionKey,
   importSessionKey,
 } from '../core/crypto';
+import {
+  PASSKEY_UNLOCK_KEY,
+  isValidPasskeyUnlockConfig,
+  unwrapVaultKeyWithPrf,
+  wrapVaultKeyWithPrf,
+} from '../core/passkey-unlock';
 import {
   permanentlyDeleteFromTrash,
   pruneExpiredTrash,
@@ -33,6 +40,7 @@ import {
   type Account,
   type BackupMeta,
   type EncryptedVaultEnvelope,
+  type PasskeyUnlockConfig,
   type PendingScan,
   type PlainVaultEnvelope,
   type Settings,
@@ -46,6 +54,7 @@ import {
   ext,
   isStorageSyncAvailable,
   storageLocalGet,
+  storageLocalRemove,
   storageLocalSet,
   storageSessionGet,
   storageSessionRemove,
@@ -55,6 +64,10 @@ import {
   storageSyncSet,
 } from './browser';
 import { clearFaviconCache } from './favicon-store';
+import {
+  createPrfPasskeyCredential,
+  evaluatePrfAssertion,
+} from './webauthn-prf';
 
 const VAULT_KEY = 'authenticator_vault_v1';
 const SETTINGS_KEY = 'authenticator_settings_v1';
@@ -116,6 +129,7 @@ function withPendingScansLock<T>(task: () => Promise<T>): Promise<T> {
 export interface VaultState {
   encrypted: boolean;
   locked: boolean;
+  passkeyEnabled: boolean;
   accounts: Account[];
   trash: TrashedAccount[];
   settings: Settings;
@@ -356,16 +370,24 @@ export async function clearPendingScans(): Promise<void> {
   });
 }
 
+export async function getPasskeyUnlockConfig(): Promise<PasskeyUnlockConfig | null> {
+  const data = await storageLocalGet<Record<string, unknown>>([PASSKEY_UNLOCK_KEY]);
+  const raw = data[PASSKEY_UNLOCK_KEY];
+  return isValidPasskeyUnlockConfig(raw) ? raw : null;
+}
+
 /**
  * Loads full VaultState (checking encryption & session unlock status).
  */
 export async function loadVaultState(): Promise<VaultState> {
-  const [vault, settings, backupMeta, pendingScans] = await Promise.all([
+  const [vault, settings, backupMeta, pendingScans, passkeyConfig] = await Promise.all([
     getStoredVault(),
     getSettings(),
     getBackupMeta(),
     getPendingScans(),
+    getPasskeyUnlockConfig(),
   ]);
+  const passkeyEnabled = vault.encrypted && passkeyConfig !== null;
 
   if (!vault.encrypted) {
     let accounts = vault.payload.accounts;
@@ -385,6 +407,7 @@ export async function loadVaultState(): Promise<VaultState> {
     return {
       encrypted: false,
       locked: false,
+      passkeyEnabled: false,
       accounts,
       trash: active,
       settings,
@@ -398,6 +421,7 @@ export async function loadVaultState(): Promise<VaultState> {
     return {
       encrypted: true,
       locked: true,
+      passkeyEnabled,
       accounts: [],
       trash: [],
       settings,
@@ -426,6 +450,7 @@ export async function loadVaultState(): Promise<VaultState> {
     return {
       encrypted: true,
       locked: false,
+      passkeyEnabled,
       accounts,
       trash: active,
       settings,
@@ -437,6 +462,7 @@ export async function loadVaultState(): Promise<VaultState> {
     return {
       encrypted: true,
       locked: true,
+      passkeyEnabled,
       accounts: [],
       trash: [],
       settings,
@@ -458,6 +484,92 @@ export async function unlockVault(passphrase: string): Promise<Account[]> {
 
     const { payload, key } = await decryptVaultWithPassphrase(vault, passphrase);
     const jwk = await exportSessionKey(key);
+    await storageSessionSet({ [SESSION_AES_JWK_KEY]: jwk });
+    await scheduleAutoLock();
+    return payload.accounts;
+  });
+}
+
+/**
+ * Enrolls a WebAuthn PRF passkey to wrap the active vault AES key for faster local unlock.
+ * Must NOT hold VAULT_WRITE_LOCK_NAME while awaiting the user's biometric prompt.
+ */
+export async function enablePasskeyUnlock(label?: string): Promise<PasskeyUnlockConfig> {
+  const vault = await getStoredVault();
+  if (!vault.encrypted) {
+    throw new Error('Enable vault encryption with a master passphrase first.');
+  }
+  const initialKey = await getSessionCryptoKey();
+  if (!initialKey) {
+    throw new Error('Unlock your vault before enabling Passkey Unlock.');
+  }
+
+  const enrolled = await createPrfPasskeyCredential({ label });
+
+  return withVaultWriteLock(async () => {
+    const latestVault = await getStoredVault();
+    if (!latestVault.encrypted) {
+      throw new Error('Vault encryption was disabled before enrollment completed.');
+    }
+    const activeKey = await getSessionCryptoKey();
+    if (!activeKey) {
+      throw new Error('Vault locked before enrollment completed. Unlock and try again.');
+    }
+    const config = await wrapVaultKeyWithPrf(activeKey, enrolled.prfOutput, {
+      credentialId: enrolled.credentialId,
+      prfSalt: enrolled.prfSalt,
+      label,
+      transports: enrolled.transports,
+    });
+    await storageLocalSet({ [PASSKEY_UNLOCK_KEY]: config });
+    return config;
+  });
+}
+
+/**
+ * Removes locally enrolled Passkey / Biometric Unlock metadata.
+ */
+export async function disablePasskeyUnlock(): Promise<void> {
+  await withVaultWriteLock(async () => {
+    await storageLocalRemove([PASSKEY_UNLOCK_KEY]);
+  });
+}
+
+/**
+ * Unlocks an encrypted vault via the enrolled WebAuthn PRF passkey.
+ * Must NOT hold VAULT_WRITE_LOCK_NAME while awaiting the user's biometric prompt.
+ */
+export async function unlockVaultWithPasskey(): Promise<Account[]> {
+  const vault = await getStoredVault();
+  if (!vault.encrypted) {
+    return vault.payload.accounts;
+  }
+  const config = await getPasskeyUnlockConfig();
+  if (!config) {
+    throw new Error('Passkey unlock is not enabled on this browser.');
+  }
+
+  const prfOutput = await evaluatePrfAssertion(
+    base64ToBytes(config.credentialId),
+    base64ToBytes(config.prfSalt),
+    config.transports,
+  );
+  const vaultKey = await unwrapVaultKeyWithPrf(config, prfOutput);
+
+  return withVaultWriteLock(async () => {
+    const latestVault = await getStoredVault();
+    if (!latestVault.encrypted) {
+      return latestVault.payload.accounts;
+    }
+    let payload: VaultPayload;
+    try {
+      payload = await decryptVaultWithKey(latestVault, vaultKey);
+    } catch {
+      throw new Error(
+        'Passkey could not decrypt this vault. Unlock with your master passphrase and re-enable Passkey Unlock.',
+      );
+    }
+    const jwk = await exportSessionKey(vaultKey);
     await storageSessionSet({ [SESSION_AES_JWK_KEY]: jwk });
     await scheduleAutoLock();
     return payload.accounts;
@@ -668,6 +780,7 @@ export async function enableVaultEncryption(passphrase: string): Promise<void> {
     const { envelope, key } = await encryptVaultWithPassphrase(payload, passphrase);
     const jwk = await exportSessionKey(key);
     await storageLocalSet({ [VAULT_KEY]: envelope });
+    await storageLocalRemove([PASSKEY_UNLOCK_KEY]);
     await storageSessionSet({ [SESSION_AES_JWK_KEY]: jwk });
     await scheduleAutoLock();
   });
@@ -691,6 +804,7 @@ export async function changeVaultPassphrase(
     const { envelope, key } = await encryptVaultWithPassphrase(payload, newPassphrase);
     const jwk = await exportSessionKey(key);
     await storageLocalSet({ [VAULT_KEY]: envelope });
+    await storageLocalRemove([PASSKEY_UNLOCK_KEY]);
     await storageSessionSet({ [SESSION_AES_JWK_KEY]: jwk });
     await scheduleAutoLock();
   });
@@ -714,6 +828,7 @@ export async function disableVaultEncryption(currentPassphrase: string): Promise
       payload,
     };
     await storageLocalSet({ [VAULT_KEY]: plain });
+    await storageLocalRemove([PASSKEY_UNLOCK_KEY]);
     await lockVault();
   });
   const settings = await getSettings();
@@ -741,6 +856,7 @@ export async function wipeVault(): Promise<void> {
       });
     });
     await clearFaviconCache();
+    await storageLocalRemove([PASSKEY_UNLOCK_KEY]);
     await clearPendingScans();
     await lockVault();
   });
@@ -867,17 +983,22 @@ export async function pullVaultFromSync(
 
     let lockedRequired = false;
     await withVaultWriteLock(async () => {
+      const previousVault = await getStoredVault();
+      const previousSalt = previousVault.encrypted ? previousVault.salt : null;
       await storageLocalSet({ [VAULT_KEY]: unpacked.envelope });
       const key = await getSessionCryptoKey();
       if (!key) {
         lockedRequired = true;
-        return;
+      } else {
+        try {
+          await decryptVaultWithKey(unpacked.envelope, key);
+        } catch {
+          await lockVault();
+          lockedRequired = true;
+        }
       }
-      try {
-        await decryptVaultWithKey(unpacked.envelope, key);
-      } catch {
-        await lockVault();
-        lockedRequired = true;
+      if (lockedRequired && previousSalt !== unpacked.envelope.salt) {
+        await storageLocalRemove([PASSKEY_UNLOCK_KEY]);
       }
     });
 

@@ -37,6 +37,10 @@ import {
   parseImportText,
 } from '../core/importers';
 import { decodeQrFromBlob, parseScannedQrPayload } from '../core/qr-decode';
+import {
+  PASSKEY_UNLOCK_KEY,
+  formatWebAuthnError,
+} from '../core/passkey-unlock';
 import { getRecoveryCodeStats } from '../core/recovery-codes';
 import {
   DEFAULT_SYNC_STATUS,
@@ -58,6 +62,7 @@ import {
   type Account,
   type BackupMeta,
   type LanguagePreference,
+  type PasskeyUnlockConfig,
   type Settings,
   type SyncEnvelopeMeta,
   type SyncStatus,
@@ -68,7 +73,9 @@ import { AccountAvatar } from '../shared/AccountAvatar';
 import { ext, sendRuntimeMessage } from '../shared/browser';
 import { clearFaviconCache, loadFaviconCache } from '../shared/favicon-store';
 import { applyDocumentLanguage, t } from '../shared/i18n';
+import { checkPasskeyPrfAvailability } from '../shared/webauthn-prf';
 import {
+  FingerprintIcon,
   HeartPulseIcon,
   LockIcon,
   PrinterIcon,
@@ -86,11 +93,14 @@ import {
   changeVaultPassphrase,
   deleteTrashedAccountPermanently,
   disableBrowserSync,
+  disablePasskeyUnlock,
   disableVaultEncryption,
   emptyTrash,
   enableBrowserSync,
+  enablePasskeyUnlock,
   enableVaultEncryption,
   getBackupMeta,
+  getPasskeyUnlockConfig,
   getSyncStatus,
   inspectRemoteSyncVault,
   loadVaultState,
@@ -106,6 +116,7 @@ import {
   saveSettings,
   touchVaultActivity,
   unlockVault,
+  unlockVaultWithPasskey,
   wipeVault,
 } from '../shared/vault-store';
 
@@ -165,6 +176,14 @@ export function OptionsApp() {
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [faviconCache, setFaviconCache] = useState<FaviconCacheMap>({});
+  const [passkeyConfig, setPasskeyConfig] = useState<PasskeyUnlockConfig | null>(null);
+  const [passkeyAvail, setPasskeyAvail] = useState<{
+    supported: boolean;
+    platformAvailable: boolean;
+    reason?: string;
+  }>({ supported: true, platformAvailable: false });
+  const [passkeyLabel, setPasskeyLabel] = useState('');
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
   const [offsetDraft, setOffsetDraft] = useState('0');
   const [systemDark, setSystemDark] = useState(
@@ -197,11 +216,13 @@ export function OptionsApp() {
   const [wipeConfirm, setWipeConfirm] = useState('');
 
   const refresh = useCallback(async () => {
-    const [state, status, remote, cache] = await Promise.all([
+    const [state, status, remote, cache, passkey, avail] = await Promise.all([
       loadVaultState(),
       getSyncStatus(),
       inspectRemoteSyncVault(),
       loadFaviconCache(),
+      getPasskeyUnlockConfig(),
+      checkPasskeyPrfAvailability(),
     ]);
     setEncrypted(state.encrypted);
     setLocked(state.locked);
@@ -212,6 +233,8 @@ export function OptionsApp() {
     setSyncStatus(status);
     setRemoteSync(remote);
     setFaviconCache(cache);
+    setPasskeyConfig(state.encrypted ? passkey : null);
+    setPasskeyAvail(avail);
     applyTheme(state.settings.theme);
     applyDocumentLanguage(state.settings.language, 'optionsTitle');
     setLoading(false);
@@ -385,7 +408,8 @@ export function OptionsApp() {
           'authenticator_backup_meta_v1' in changes ||
           'authenticator_sync_status_v1' in changes ||
           'authenticator_session_aes_jwk' in changes ||
-          FAVICON_CACHE_KEY in changes
+          FAVICON_CACHE_KEY in changes ||
+          PASSKEY_UNLOCK_KEY in changes
         ) {
           void refresh();
         }
@@ -440,6 +464,57 @@ export function OptionsApp() {
     }
   }
 
+  async function handleUnlockWithPasskey(): Promise<void> {
+    setNotice(null);
+    setPasskeyBusy(true);
+    try {
+      await unlockVaultWithPasskey();
+      await sendRuntimeMessage({ type: 'RESET_AUTOLOCK' }).catch(() => {});
+      await refresh();
+      setNotice({ type: 'success', text: 'Vault unlocked with passkey.' });
+    } catch (err) {
+      setNotice({ type: 'error', text: formatWebAuthnError(err) });
+    } finally {
+      setPasskeyBusy(false);
+    }
+  }
+
+  async function handleEnablePasskey(e: FormEvent): Promise<void> {
+    e.preventDefault();
+    setNotice(null);
+    setPasskeyBusy(true);
+    try {
+      const cfg = await enablePasskeyUnlock(passkeyLabel);
+      setPasskeyConfig(cfg);
+      setPasskeyLabel('');
+      setNotice({
+        type: 'success',
+        text: `Passkey / Biometric Unlock enabled ("${cfg.label}").`,
+      });
+    } catch (err) {
+      setNotice({ type: 'error', text: formatWebAuthnError(err) });
+    } finally {
+      setPasskeyBusy(false);
+    }
+  }
+
+  async function handleDisablePasskey(): Promise<void> {
+    setNotice(null);
+    setPasskeyBusy(true);
+    try {
+      await disablePasskeyUnlock();
+      setPasskeyConfig(null);
+      setNotice({
+        type: 'warning',
+        text: 'Passkey / Biometric Unlock removed. Use your master passphrase to unlock.',
+      });
+    } catch (err) {
+      setNotice({ type: 'error', text: formatWebAuthnError(err) });
+    } finally {
+      setPasskeyBusy(false);
+    }
+  }
+
   async function handleChangePassphrase(e: FormEvent): Promise<void> {
     e.preventDefault();
     setNotice(null);
@@ -452,11 +527,20 @@ export function OptionsApp() {
       return;
     }
     try {
+      const hadPasskey = passkeyConfig !== null;
       await changeVaultPassphrase(currentPass, newPass);
       setCurrentPass('');
       setNewPass('');
       setConfirmPass('');
-      setNotice({ type: 'success', text: 'Master passphrase updated successfully.' });
+      if (hadPasskey) {
+        setPasskeyConfig(null);
+      }
+      setNotice({
+        type: 'success',
+        text: hadPasskey
+          ? 'Master passphrase updated. Passkey Unlock was cleared — re-enable it below if needed.'
+          : 'Master passphrase updated successfully.',
+      });
     } catch (err) {
       setNotice({ type: 'error', text: err instanceof Error ? err.message : 'Could not change passphrase' });
     }
@@ -468,6 +552,8 @@ export function OptionsApp() {
     try {
       await disableVaultEncryption(disablePass);
       setEncrypted(false);
+      setPasskeyConfig(null);
+      setPasskeyLabel('');
       setDisablePass('');
       setNotice({ type: 'warning', text: 'Vault encryption disabled. Accounts are now stored locally without a passphrase.' });
     } catch (err) {
@@ -959,6 +1045,8 @@ export function OptionsApp() {
     setBackupMeta(DEFAULT_BACKUP_META);
     setEncrypted(false);
     setLocked(false);
+    setPasskeyConfig(null);
+    setPasskeyLabel('');
     setShowEmergencySheet(false);
     setExportMode('all');
     setExportFolder('');
@@ -1063,6 +1151,25 @@ export function OptionsApp() {
           <p className="card-desc">
             Enter your master passphrase to manage accounts, backups, and security settings.
           </p>
+          {passkeyConfig && (
+            <>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ width: '100%' }}
+                disabled={passkeyBusy}
+                onClick={() => void handleUnlockWithPasskey()}
+              >
+                <FingerprintIcon size={15} />
+                {passkeyBusy
+                  ? 'Verifying passkey…'
+                  : `Unlock with ${passkeyConfig.label}`}
+              </button>
+              <div className="unlock-divider">
+                <span>or enter master passphrase</span>
+              </div>
+            </>
+          )}
           <form onSubmit={(e) => void handleUnlock(e)}>
             <div className="field">
               <label htmlFor="opt-unlock">{tr('masterPassphrase')}</label>
@@ -1073,11 +1180,15 @@ export function OptionsApp() {
                 placeholder={tr('enterPassphrase')}
                 value={unlockInput}
                 onChange={(e) => setUnlockInput(e.target.value)}
-                autoFocus
+                autoFocus={!passkeyConfig}
                 required
               />
             </div>
-            <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
+            <button
+              type="submit"
+              className={passkeyConfig ? 'btn' : 'btn btn-primary'}
+              style={{ width: '100%' }}
+            >
               {tr('unlockVault')}
             </button>
           </form>
@@ -1229,6 +1340,89 @@ export function OptionsApp() {
                       <button type="submit" className="btn btn-primary">
                         Update Passphrase
                       </button>
+                    </form>
+                  )}
+                </div>
+
+                <div className="card">
+                  <div className="card-header-row" style={{ marginBottom: 8 }}>
+                    <div>
+                      <h2>Passkey / Biometric Unlock (WebAuthn PRF)</h2>
+                      <p className="card-desc" style={{ marginBottom: 0 }}>
+                        Unlock faster with Windows Hello, Touch ID, or a FIDO2 security key alongside your master passphrase. The wrapped key stays strictly local and is never synced.
+                      </p>
+                    </div>
+                    {encrypted && passkeyConfig ? (
+                      <span className="badge-pill encrypted">Enabled</span>
+                    ) : !passkeyAvail.supported ? (
+                      <span className="badge-pill warning">Unavailable</span>
+                    ) : null}
+                  </div>
+
+                  {!encrypted ? (
+                    <p style={{ color: 'var(--text-secondary)', fontSize: 12.5, marginBottom: 0 }}>
+                      Enable vault encryption with a master passphrase above first to use Passkey / Biometric Unlock.
+                    </p>
+                  ) : passkeyConfig ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                        marginTop: 10,
+                      }}
+                    >
+                      <div style={{ fontSize: 12.5 }}>
+                        <strong>{passkeyConfig.label}</strong>
+                        <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                          Added {new Date(passkeyConfig.createdAt).toLocaleDateString()} · Master passphrase always remains valid as fallback.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        disabled={passkeyBusy}
+                        onClick={() => void handleDisablePasskey()}
+                      >
+                        Remove Passkey Unlock
+                      </button>
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={(e) => void handleEnablePasskey(e)}
+                      style={{ marginTop: 12 }}
+                    >
+                      {!passkeyAvail.supported && (
+                        <div className="alert alert-warning" style={{ marginBottom: 10 }}>
+                          {passkeyAvail.reason || 'WebAuthn PRF is not supported in this browser.'}
+                        </div>
+                      )}
+                      {passkeyAvail.supported && !passkeyAvail.platformAvailable && (
+                        <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 0 }}>
+                          No built-in biometric authenticator was detected, but you can still try a roaming FIDO2 security key (e.g. YubiKey).
+                        </p>
+                      )}
+                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          className="input"
+                          style={{ maxWidth: 260 }}
+                          placeholder="Label (e.g. Windows Hello, YubiKey)"
+                          aria-label="Passkey label"
+                          value={passkeyLabel}
+                          onChange={(e) => setPasskeyLabel(e.target.value)}
+                        />
+                        <button
+                          type="submit"
+                          className="btn btn-primary"
+                          disabled={!passkeyAvail.supported || passkeyBusy}
+                        >
+                          <FingerprintIcon size={15} />
+                          {passkeyBusy ? 'Waiting for authenticator…' : 'Enable Passkey / Biometric Unlock'}
+                        </button>
+                      </div>
                     </form>
                   )}
                 </div>

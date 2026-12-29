@@ -132,6 +132,24 @@ export interface EncryptedVaultEnvelope {
   ciphertext: string;
 }
 
+export interface PasskeyUnlockConfig {
+  version: 1;
+  /** Base64 encoded WebAuthn credential ID */
+  credentialId: string;
+  /** Base64 encoded 32-byte PRF evaluation salt */
+  prfSalt: string;
+  /** Base64 encoded 16-byte HKDF salt */
+  hkdfSalt: string;
+  /** Base64 encoded 12-byte AES-GCM IV */
+  iv: string;
+  /** Base64 encoded AES-GCM wrapped raw vault AES key */
+  wrappedKey: string;
+  /** User-facing authenticator label */
+  label: string;
+  createdAt: number;
+  transports?: string[];
+}
+
 export interface PlainVaultEnvelope {
   version: 1;
   encrypted: false;

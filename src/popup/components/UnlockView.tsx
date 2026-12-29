@@ -1,18 +1,42 @@
 import { useState, type FormEvent } from 'react';
+import { formatWebAuthnError } from '../../core/passkey-unlock';
 import type { LanguagePreference } from '../../core/types';
 import { t } from '../../shared/i18n';
-import { LockIcon } from '../../shared/Icons';
+import { FingerprintIcon, LockIcon } from '../../shared/Icons';
 
 interface UnlockViewProps {
   pendingCount: number;
   language?: LanguagePreference;
+  passkeyEnabled?: boolean;
   onUnlock: (passphrase: string) => Promise<void>;
+  onUnlockWithPasskey?: () => Promise<void>;
+  onOpenTabUnlock?: () => void;
 }
 
-export function UnlockView({ pendingCount, language = 'auto', onUnlock }: UnlockViewProps) {
+export function UnlockView({
+  pendingCount,
+  language = 'auto',
+  passkeyEnabled = false,
+  onUnlock,
+  onUnlockWithPasskey,
+  onOpenTabUnlock,
+}: UnlockViewProps) {
   const [passphrase, setPassphrase] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  async function handlePasskeyUnlock(): Promise<void> {
+    if (!onUnlockWithPasskey) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await onUnlockWithPasskey();
+    } catch (err) {
+      setError(formatWebAuthnError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleSubmit(e: FormEvent): Promise<void> {
     e.preventDefault();
@@ -47,6 +71,33 @@ export function UnlockView({ pendingCount, language = 'auto', onUnlock }: Unlock
         </div>
       )}
 
+      {passkeyEnabled && onUnlockWithPasskey && (
+        <div className="unlock-passkey-box">
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%' }}
+            disabled={busy}
+            onClick={() => void handlePasskeyUnlock()}
+          >
+            <FingerprintIcon size={15} />
+            {busy ? 'Verifying…' : 'Unlock with Passkey / Biometrics'}
+          </button>
+          {onOpenTabUnlock && (
+            <button
+              type="button"
+              className="footer-link unlock-tab-link"
+              onClick={onOpenTabUnlock}
+            >
+              Prompt closed? Unlock in full tab
+            </button>
+          )}
+          <div className="unlock-divider">
+            <span>or use master passphrase</span>
+          </div>
+        </div>
+      )}
+
       <form className="unlock-form" onSubmit={(e) => void handleSubmit(e)}>
         {error && <div className="alert alert-error">{error}</div>}
         <div className="field">
@@ -55,7 +106,7 @@ export function UnlockView({ pendingCount, language = 'auto', onUnlock }: Unlock
             id="unlock-passphrase"
             type="password"
             className="input"
-            autoFocus
+            autoFocus={!passkeyEnabled}
             value={passphrase}
             onChange={(e) => setPassphrase(e.target.value)}
             placeholder={t('enterPassphrase', undefined, language)}
@@ -64,7 +115,7 @@ export function UnlockView({ pendingCount, language = 'auto', onUnlock }: Unlock
         </div>
         <button
           type="submit"
-          className="btn btn-primary"
+          className={passkeyEnabled ? 'btn' : 'btn btn-primary'}
           style={{ width: '100%' }}
           disabled={busy || !passphrase}
         >
