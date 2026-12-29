@@ -6,7 +6,7 @@ import {
 } from '../core/domain-match';
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { resolveInstantAutofillAccount } from '../core/keyboard-nav';
-import { generateAccountCode } from '../core/otp';
+import { generateAccountCode, getEffectiveAccountCode } from '../core/otp';
 import { assessActivePageSecurity } from '../core/phishing-guard';
 import { decodeQrFromDataUrl, parseScannedQrPayload } from '../core/qr-decode';
 import { isSyncStorageKey } from '../core/sync-chunks';
@@ -604,11 +604,12 @@ async function runTabOtpAction(options: {
       }
     }
 
-    const { code, remainingSeconds } = await generateAccountCode(
+    const { code, isRollover, remainingSeconds } = await getEffectiveAccountCode(
       decision.account,
-      Date.now(),
-      false,
-      state.settings.timeOffsetSeconds,
+      {
+        timeOffsetSeconds: state.settings.timeOffsetSeconds,
+        smartExpiryRollover: Boolean(state.settings.smartExpiryRollover),
+      },
     );
 
     if (options.mode === 'fill') {
@@ -624,7 +625,13 @@ async function runTabOtpAction(options: {
 
       if (result.filled) {
         await recordAccountUsage(decision.account.id).catch(() => {});
-        await showPageToast(options.tabId, `Filled ${decision.account.issuer} code`, 'success');
+        await showPageToast(
+          options.tabId,
+          isRollover
+            ? `Filled next ${decision.account.issuer} code (expiring soon)`
+            : `Filled ${decision.account.issuer} code`,
+          'success',
+        );
       } else {
         await showPageToast(
           options.tabId,
@@ -662,7 +669,13 @@ async function runTabOtpAction(options: {
       await touchVaultActivity({ force: true });
     }
     await recordAccountUsage(decision.account.id).catch(() => {});
-    await showPageToast(options.tabId, `Copied ${decision.account.issuer} code`, 'success');
+    await showPageToast(
+      options.tabId,
+      isRollover
+        ? `Copied next ${decision.account.issuer} code (expiring soon)`
+        : `Copied ${decision.account.issuer} code`,
+      'success',
+    );
   } catch (err) {
     const msg = err instanceof Error ? err.message : '2FA action failed';
     await showPageToast(options.tabId, msg, 'error');

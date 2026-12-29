@@ -187,3 +187,61 @@ export function formatOtpDisplay(code: string, type: Account['type']): string {
 export function formatMaskedOtpDisplay(code: string, type: Account['type']): string {
   return formatOtpDisplay(code, type).replace(/\S/g, '•');
 }
+
+export const SMART_ROLLOVER_THRESHOLD_SECONDS = 3;
+
+/**
+ * Determines whether a code should rollover to the next window.
+ * Strictly ignores HOTP accounts (counter-based).
+ */
+export function shouldRolloverCode(
+  account: Account,
+  remainingSeconds: number,
+  smartExpiryRollover: boolean,
+): boolean {
+  if (!smartExpiryRollover) return false;
+  if (account.type === 'hotp') return false;
+  return remainingSeconds < SMART_ROLLOVER_THRESHOLD_SECONDS;
+}
+
+/**
+ * Returns the effective code for copying or autofilling, applying smart rollover if active.
+ */
+export async function getEffectiveAccountCode(
+  account: Account,
+  options: {
+    timestampMs?: number;
+    timeOffsetSeconds?: number;
+    smartExpiryRollover?: boolean;
+    forceNext?: boolean;
+  } = {},
+): Promise<{ code: string; isRollover: boolean; remainingSeconds: number }> {
+  const timestampMs = options.timestampMs ?? Date.now();
+  const timeOffsetSeconds = options.timeOffsetSeconds ?? 0;
+  const smartExpiryRollover = options.smartExpiryRollover ?? false;
+
+  const info = await generateAccountCode(account, timestampMs, true, timeOffsetSeconds);
+
+  if (account.type === 'hotp') {
+    return { code: info.code, isRollover: false, remainingSeconds: 0 };
+  }
+
+  const rollover =
+    options.forceNext ||
+    shouldRolloverCode(account, info.remainingSeconds, smartExpiryRollover);
+
+  if (rollover && info.nextCode) {
+    return {
+      code: info.nextCode,
+      isRollover: true,
+      remainingSeconds: info.remainingSeconds,
+    };
+  }
+
+  return {
+    code: info.code,
+    isRollover: false,
+    remainingSeconds: info.remainingSeconds,
+  };
+}
+

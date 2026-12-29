@@ -2504,6 +2504,23 @@ export function OptionsApp() {
 
                 <div className="toggle-row">
                   <div>
+                    <label htmlFor="smart-rollover-toggle">Smart Expiry Rollover ("Auto-Use Next Code")</label>
+                    <small>
+                      Automatically copy or autofill the next TOTP code when less than 3 seconds remain, preventing login failures due to submission delays or network lag.
+                    </small>
+                  </div>
+                  <input
+                    id="smart-rollover-toggle"
+                    type="checkbox"
+                    checked={settings.smartExpiryRollover}
+                    onChange={(e) =>
+                      void handleUpdateSettings({ smartExpiryRollover: e.target.checked })
+                    }
+                  />
+                </div>
+
+                <div className="toggle-row">
+                  <div>
                     <label htmlFor="privacy-mode-toggle">{tr('privacyModeLabel')}</label>
                     <small>
                       Mask OTP codes (••• •••) in the popup to prevent shoulder-surfing. Click any masked code to copy or use the eye icon to reveal it.

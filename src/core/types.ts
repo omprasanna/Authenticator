@@ -70,6 +70,8 @@ export interface Settings {
   phishingGuardEnabled: boolean;
   /** Block Alt+Shift+A and one-click Fill on unmatched domains across all accounts */
   strictDomainLock: boolean;
+  /** Automatically copy or autofill next code when < 3s remain */
+  smartExpiryRollover: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -85,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   language: 'auto',
   phishingGuardEnabled: true,
   strictDomainLock: false,
+  smartExpiryRollover: false,
 };
 
 export interface SyncEnvelopeMeta {
