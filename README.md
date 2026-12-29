@@ -39,10 +39,12 @@ Free, open-source, local-first 2FA Authenticator browser extension for **Microso
 - **Right-Click Context Menu Scan** — Right-click any QR image on a website and select **Scan QR code with Authenticator**.
 - **Full OTP Protocol Support** — Standard TOTP (SHA-1, SHA-256, SHA-512; 6–8 digits; custom periods), counter-based HOTP, and 5-character Steam Guard codes.
 - **Smart Domain Matching & One-Click Autofill** — Automatically surfaces accounts matching the current website at the top of the popup and fills single or split-box 2FA inputs with one click.
-- **Optional AES-256-GCM Vault Encryption** — Protect all stored secrets with a master passphrase (PBKDF2-SHA256, 600,000 iterations) and configurable auto-lock timer.
-- **Zero-Tracking Privacy** — Strictly local storage with zero external servers, zero analytics, and zero broad `<all_urls>` site permissions.
-- **Backup & Migration** — Export/import AES-256-GCM encrypted `.authbackup.json` backups, Google Authenticator `otpauth-migration://` QR codes, Aegis JSON, 2FAS JSON, and plaintext `otpauth://` lists. Also re-display any account's QR code to transfer to your phone.
-- **Productivity UX** — Instant search (`/`), folders, pinning, drag-and-drop reordering, circular countdown rings with <5s urgency & next-code preview, and automatic System / Dark / Light theming.
+- **Optional AES-256-GCM Vault Encryption & Passkey Unlock** — Protect all stored secrets with a master passphrase (PBKDF2-SHA256, 600,000 iterations), configurable auto-lock timer, and optional faster unlock via Windows Hello, Touch ID, or a FIDO2 security key (WebAuthn PRF).
+- **Optional Side Panel / Sidebar Mode** — Keeps the compact popup as the default toolbar action, with a one-click button in the popup header to dock Authenticator into the Chrome/Edge Side Panel or Firefox Sidebar.
+- **Privacy & Safety Tools** — Privacy Mode to mask codes during screen shares, built-in Recovery Codes & Notes vault (with `.txt` import), 30-day Trash bin with Undo, configurable clipboard auto-clear, and backup reminder nudges.
+- **Zero-Tracking Privacy** — Strictly local storage with zero external servers, zero analytics, and zero broad `<all_urls>` site permissions. Opt-in zero-knowledge browser sync only ever stores AES-256-GCM ciphertext in your browser's own `storage.sync`.
+- **Backup & Migration** — Export/import AES-256-GCM encrypted `.authbackup.json` backups (full or selective/folder export), print a clean Emergency Backup Sheet, Google Authenticator `otpauth-migration://` QR codes, plaintext `otpauth://` lists, and importers for Aegis (plain & encrypted), 2FAS (plain & encrypted), Proton Authenticator, Ente Auth, Bitwarden, 1Password, and KeePassXC.
+- **Productivity UX** — Instant search (`/`), keyboard navigation (`↑`/`↓`, `Enter`, `Shift+Enter`, `1`–`9`), global `Alt+Shift+A` instant autofill, right-click Fill/Copy menu, local brand icons with custom colors and locally cached site icons, Compact / Dense View, Vault Manager bulk actions, Vault Health & TOTP clock offset, automatic System / Dark / Light theming, and 6 languages (`en`, `es`, `fr`, `de`, `hi`, `ja`).
 
 ---
 
@@ -77,9 +79,9 @@ npm run package
 
 Build outputs:
 - `dist/chromium/` — Manifest V3 build for **Google Chrome**, **Microsoft Edge**, **Brave**, **Vivaldi**, and other Chromium browsers.
-- `dist/firefox/` — Manifest V3 build for **Mozilla Firefox 115+** (exact unpacked contents of `release/authenticator-v1.1.0-firefox.zip`).
-- `release/authenticator-v1.1.0-chromium.zip` & `release/authenticator-v1.1.0-firefox.zip` — Clean packages ready for GitHub Releases, Edge Add-ons, Chrome Web Store, and Firefox AMO.
-- `release/authenticator-v1.1.0-source.zip` — Clean source code archive for Mozilla AMO review (`npm run package:source`).
+- `dist/firefox/` — Manifest V3 build for **Mozilla Firefox 115+** (exact unpacked contents of `release/authenticator-v1.1.1-firefox.zip`).
+- `release/authenticator-v1.1.1-chromium.zip` & `release/authenticator-v1.1.1-firefox.zip` — Clean packages ready for GitHub Releases, Edge Add-ons, Chrome Web Store, and Firefox AMO.
+- `release/authenticator-v1.1.1-source.zip` — Clean source code archive for Mozilla AMO review (`npm run package:source`).
 
 ---
 
@@ -95,7 +97,7 @@ Build outputs:
 
 - **Cryptography:** Uses the browser's native Web Crypto API (`crypto.subtle`) exclusively—zero third-party cryptography libraries.
 - **At-Rest Encryption:** Optional PBKDF2-SHA256 (600,000 iterations, 16-byte random salt) deriving a 256-bit AES-GCM key with a fresh 12-byte random IV on every write.
-- **Minimal Permissions:** Requests only `activeTab`, `scripting`, `storage`, `contextMenus`, `alarms`, and `clipboardWrite`. Never requests persistent `<all_urls>` host access.
+- **Minimal Permissions:** Requests only `activeTab`, `scripting`, `storage`, `contextMenus`, `alarms`, and `clipboardWrite` (plus Chromium-only `offscreen` and `sidePanel`). Never requests persistent `<all_urls>` host access.
 - **Privacy Policy:** See [PRIVACY.md](./PRIVACY.md).
 - **Store Listing Kit:** See [CHROMEWEBSTORE.md](./CHROMEWEBSTORE.md) for Chrome Web Store, Edge Add-ons, and Firefox AMO submission metadata.
 

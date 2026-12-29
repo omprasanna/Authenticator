@@ -1,6 +1,6 @@
 # Store Listing Kit — Authenticator (Chrome Web Store, Edge Add-ons & Firefox AMO)
 
-> Last Updated: 2026-12-26 (v1.1.0)
+> Last Updated: 2026-12-29 (v1.1.1)
 
 ## Store Listing
 
@@ -16,12 +16,14 @@ Authenticator generates two-factor authentication (2FA) codes directly in your b
 Key features:
 Live screen QR capture — click Scan (or press Alt+Shift+Q) and drag over any QR code on a webpage, or scan the full screen in one click.
 QR image upload and clipboard paste — add accounts by uploading a QR image, dragging a file into the popup, or pressing Ctrl+V to paste a copied QR image.
-Right-click QR scanning — right-click any QR code image on a website and choose "Scan QR code with Authenticator".
-Smart website matching and one-click autofill — accounts matching the website you are visiting appear at the top with a Fill button that enters your code automatically.
-Optional master passphrase lock — protect your stored 2FA secrets with strong local encryption and an automatic idle lock timer.
+Right-click QR scanning & autofill — right-click any QR code image to scan it, or right-click any text field to fill or copy a matching 2FA code without opening the popup.
+Smart website matching and one-click autofill — accounts matching the website you are visiting appear at the top with a Fill button that handles standard, split-box, iframe, and embedded login fields, plus full keyboard navigation (↑/↓, Enter, Shift+Enter, 1–9) and Alt+Shift+A instant autofill.
+Optional master passphrase lock & biometric unlock — protect your stored 2FA secrets with strong local encryption, an automatic idle lock timer, and optional faster unlock with Windows Hello, Touch ID, or a FIDO2 security key.
+Optional Side Panel / Sidebar mode — keep the compact popup as your default and click the sidebar button anytime to dock Authenticator side-by-side with the webpage.
+Privacy & safety tools — Privacy Mode to mask codes during screen shares, a built-in recovery/backup codes and notes vault (with .txt import), a 30-day Trash bin with Undo, configurable clipboard auto-clear, and gentle backup reminders.
 Full protocol compatibility — supports standard time-based codes (TOTP, 6 or 8 digits, SHA-1/256/512), counter-based codes (HOTP), and Steam Guard codes.
-Backup and migration — export and restore password-protected backup files, import or export Google Authenticator migration QR codes, and import backups from Aegis or 2FAS.
-Clean organization — instant search, folders, pinned accounts, drag-and-drop reordering, next-code preview, account QR code display, and automatic dark/light themes.
+Backup, sync & migration — export and restore password-protected backups (including selective/folder export), print a clean Emergency Backup Sheet, opt in to encrypted browser sync across your own signed-in browsers, and import from Google Authenticator, Aegis (plain or encrypted), 2FAS (plain or encrypted), Proton Authenticator, Ente Auth, Bitwarden, 1Password, and KeePassXC.
+Organization & power-user UX — instant search (/), folders, pinned accounts, drag-and-drop reordering, built-in local brand icons with custom badge colors and locally cached site icons, Compact / Dense View for large vaults, bulk actions in Vault Manager, Vault Health check with manual TOTP clock offset, automatic dark/light themes, and 6 languages (English, Spanish, French, German, Hindi, Japanese).
 
 How to use:
 1. Click the Authenticator icon in your browser toolbar.
@@ -114,14 +116,14 @@ Publish `PRIVACY.md` via GitHub (e.g., `https://github.com/<your-username>/Authe
 ## Multi-Store Submission Notes
 
 ### Microsoft Edge Add-ons (Free!)
-- Upload `release/authenticator-v1.1.0-chromium.zip` at Partner Center (no registration fee).
+- Upload `release/authenticator-v1.1.1-chromium.zip` at Partner Center (no registration fee).
 
 ### Mozilla Firefox Add-ons (AMO — Free!)
-- Update `browser_specific_settings.gecko.id` in `manifests/firefox.json` if you want a custom add-on ID, then rebuild and upload `release/authenticator-v1.1.0-firefox.zip`.
-- Upload `release/authenticator-v1.1.0-source.zip` when submitting minified builds to AMO, noting build steps: `npm ci && npm run build:firefox`.
+- Update `browser_specific_settings.gecko.id` in `manifests/firefox.json` if you want a custom add-on ID, then rebuild and upload `release/authenticator-v1.1.1-firefox.zip`.
+- Upload `release/authenticator-v1.1.1-source.zip` when submitting minified builds to AMO, noting build steps: `npm ci && npm run build:firefox`.
 
 ### GitHub Releases (Free!)
-- Attach `release/authenticator-v1.1.0-chromium.zip`, `release/authenticator-v1.1.0-firefox.zip`, and `release/authenticator-v1.1.0-source.zip` to each GitHub Release.
+- Attach `release/authenticator-v1.1.1-chromium.zip`, `release/authenticator-v1.1.1-firefox.zip`, and `release/authenticator-v1.1.1-source.zip` to each GitHub Release.
 
 ---
 
@@ -129,5 +131,6 @@ Publish `PRIVACY.md` via GitHub (e.g., `https://github.com/<your-username>/Authe
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 1.1.1 | 2026-12-29 | Added optional Passkey / Biometric Unlock (WebAuthn PRF) alongside master passphrase (with full-tab unlock fallback) and optional Browser Side Panel / Sidebar Mode (Chrome/Edge `sidePanel` and Firefox `sidebar_action`, keeping the popup as default with a header toggle button). | Ready |
 | 1.1.0 | 2026-12-26 | Privacy Mode, recovery codes & notes, 30-day Trash bin, clipboard auto-clear, backup reminders, multi-frame Shadow DOM autofill & keyboard nav, context menu Fill/Copy, opt-in zero-knowledge browser sync, RFC 7914 scrypt & multi-app/encrypted backup importers, printable Emergency Sheet, selective export, local brand icons/custom colors/cached favicons, Compact View, Vault Manager bulk actions, Vault Health & TOTP clock offset, and 6-locale i18n (`en`, `es`, `fr`, `de`, `hi`, `ja`). | Published |
 | 1.0.0 | 2026-12-05 | Initial release: TOTP/HOTP/Steam Guard, live screen QR capture, QR image upload/paste, right-click QR scan, smart domain matching, one-click autofill, AES-256-GCM vault encryption & auto-lock, encrypted backups & Google Authenticator migration. | Ready |
