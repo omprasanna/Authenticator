@@ -11,6 +11,7 @@ import {
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { resolvePopupShortcut, stepSelectionIndex } from '../core/keyboard-nav';
 import { generateAccountCode, type GeneratedCodeInfo } from '../core/otp';
+import { assessActivePageSecurity } from '../core/phishing-guard';
 import { formatTimeOffset } from '../core/vault-health';
 import { PASSKEY_UNLOCK_KEY } from '../core/passkey-unlock';
 import type { MessageKey } from '../core/i18n';
@@ -34,6 +35,7 @@ import {
   saveFaviconForHost,
 } from '../shared/favicon-store';
 import {
+  AlertTriangleIcon,
   CompactListIcon,
   EyeIcon,
   EyeOffIcon,
@@ -111,6 +113,12 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
   const [editAccount, setEditAccount] = useState<Account | null>(null);
   const [recoveryAccountId, setRecoveryAccountId] = useState<string | null>(null);
   const [deleteAccount, setDeleteAccount] = useState<Account | null>(null);
+  const [acknowledgedWarningOrigin, setAcknowledgedWarningOrigin] = useState<string | null>(null);
+  const [pendingRiskyAction, setPendingRiskyAction] = useState<{
+    kind: 'copy' | 'autofill';
+    account: Account;
+    code: string;
+  } | null>(null);
 
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -183,6 +191,8 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
     if (locked) {
       setRecoveryAccountId(null);
       setDeleteAccount(null);
+      setPendingRiskyAction(null);
+      setAcknowledgedWarningOrigin(null);
       setStatusMsg(null);
       setUndoAccountId(null);
       if (statusTimerRef.current) {
@@ -245,6 +255,30 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
       ext.tabs?.onUpdated?.removeListener(onTabUpdated);
     };
   }, [surface]);
+
+  const domainSecurity = useMemo(
+    () =>
+      settings.phishingGuardEnabled
+        ? assessActivePageSecurity(activeTabInfo?.url, accounts)
+        : {
+            safe: true,
+            hostname: activeHostname,
+            protocol: null,
+            warnings: [],
+            highestSeverity: 'none' as const,
+          },
+    [settings.phishingGuardEnabled, activeTabInfo?.url, activeHostname, accounts],
+  );
+
+  const domainSecurityOrigin =
+    domainSecurity.protocol && domainSecurity.hostname
+      ? `${domainSecurity.protocol}//${domainSecurity.hostname}`
+      : null;
+
+  useEffect(() => {
+    setAcknowledgedWarningOrigin(null);
+    setPendingRiskyAction(null);
+  }, [domainSecurity.protocol, domainSecurity.hostname, settings.phishingGuardEnabled]);
 
   // Capture & cache active tab favicon locally when a matching non-brand account lacks a fresh icon
   useEffect(() => {
@@ -533,7 +567,19 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
     }
   }
 
-  async function handleCopy(account: Account, code: string): Promise<void> {
+  function shouldConfirmRiskyAction(kind: 'copy' | 'autofill'): boolean {
+    if (!settings.phishingGuardEnabled || domainSecurity.safe) return false;
+    if (acknowledgedWarningOrigin && acknowledgedWarningOrigin === domainSecurityOrigin) {
+      return false;
+    }
+    if (domainSecurity.highestSeverity === 'high') return true;
+    return (
+      kind === 'autofill' &&
+      domainSecurity.warnings.some((w) => w.reason === 'insecure_http')
+    );
+  }
+
+  async function executeCopy(account: Account, code: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(code);
       void scheduleClipboardAutoClear(
@@ -552,7 +598,15 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
     }
   }
 
-  async function handleAutofill(account: Account, code: string): Promise<void> {
+  async function handleCopy(account: Account, code: string): Promise<void> {
+    if (shouldConfirmRiskyAction('copy')) {
+      setPendingRiskyAction({ kind: 'copy', account, code });
+      return;
+    }
+    await executeCopy(account, code);
+  }
+
+  async function executeAutofill(account: Account, code: string): Promise<void> {
     if (activeTabId === null) return;
     if (encrypted && !locked) {
       await touchVaultActivity({ force: true });
@@ -589,6 +643,14 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
           : 'Autofill unavailable on this page — code copied',
       );
     }
+  }
+
+  async function handleAutofill(account: Account, code: string): Promise<void> {
+    if (shouldConfirmRiskyAction('autofill')) {
+      setPendingRiskyAction({ kind: 'autofill', account, code });
+      return;
+    }
+    await executeAutofill(account, code);
   }
 
   async function handleTogglePin(account: Account): Promise<void> {
@@ -768,7 +830,12 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
       const isTextInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       const isInteractiveControl = !isSearchInput && (tag === 'BUTTON' || tag === 'A');
       const hasOpenModal = Boolean(
-        addOpen || qrAccount || editAccount || recoveryAccountId || deleteAccount,
+        addOpen ||
+          qrAccount ||
+          editAccount ||
+          recoveryAccountId ||
+          deleteAccount ||
+          pendingRiskyAction,
       );
 
       const action = resolvePopupShortcut({
@@ -1000,6 +1067,21 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {!domainSecurity.safe && (
+            <div
+              className={`banner phishing-banner ${domainSecurity.highestSeverity === 'high' ? 'banner-danger' : 'banner-warning'}`}
+              role="alert"
+            >
+              <AlertTriangleIcon size={15} style={{ flexShrink: 0 }} />
+              <div className="banner-text">
+                <strong>{domainSecurity.warnings[0].title}</strong>
+                <div className="phishing-banner-detail">
+                  {domainSecurity.warnings[0].detail}
+                </div>
+              </div>
             </div>
           )}
 
@@ -1287,6 +1369,63 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
           }
         }}
       />
+
+      <ModalDialog
+        open={Boolean(pendingRiskyAction)}
+        title={
+          domainSecurity.highestSeverity === 'high'
+            ? 'Potential Phishing Site Detected'
+            : 'Unencrypted HTTP Connection'
+        }
+        onClose={() => setPendingRiskyAction(null)}
+        width={326}
+      >
+        {pendingRiskyAction && (
+          <div>
+            <p style={{ marginTop: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              You are about to {pendingRiskyAction.kind === 'autofill' ? 'autofill' : 'copy'} the{' '}
+              <strong>{pendingRiskyAction.account.issuer}</strong> code on{' '}
+              <strong>{domainSecurity.hostname}</strong>.
+            </p>
+            {domainSecurity.warnings.map((w, idx) => (
+              <div
+                key={`${w.reason}-${idx}`}
+                className={`alert ${w.severity === 'high' ? 'alert-error' : 'alert-warning'}`}
+              >
+                <strong>{w.title}:</strong> {w.detail}
+              </div>
+            ))}
+            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1 }}
+                onClick={() => setPendingRiskyAction(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  const action = pendingRiskyAction;
+                  const liveCode = codes[action.account.id]?.code ?? action.code;
+                  setAcknowledgedWarningOrigin(domainSecurityOrigin);
+                  setPendingRiskyAction(null);
+                  if (action.kind === 'autofill') {
+                    void executeAutofill(action.account, liveCode);
+                  } else {
+                    void executeCopy(action.account, liveCode);
+                  }
+                }}
+              >
+                Continue Anyway
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
 
       <ModalDialog
         open={Boolean(deleteAccount)}

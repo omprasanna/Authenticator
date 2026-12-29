@@ -200,6 +200,25 @@ body.surface-sidepanel {
   border-color: var(--warning);
 }
 
+.banner-danger {
+  background: rgba(220, 38, 38, 0.12);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.phishing-banner {
+  align-items: flex-start;
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.phishing-banner-detail {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-primary);
+  opacity: 0.9;
+}
+
 .banner-text {
   min-width: 0;
   flex: 1;

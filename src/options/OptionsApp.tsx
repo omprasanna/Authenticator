@@ -1428,6 +1428,29 @@ export function OptionsApp() {
                 </div>
 
                 <div className="card">
+                  <h2>Phishing &amp; Lookalike Domain Guard</h2>
+                  <p className="card-desc">
+                    Checks the active tab locally before copying or autofilling a code—zero background tab tracking and zero extra permissions.
+                  </p>
+                  <div className="toggle-row" style={{ borderTop: 0, paddingTop: 0 }}>
+                    <div>
+                      <label htmlFor="phishing-guard-toggle">Warn on suspicious domains</label>
+                      <small>
+                        Warns on punycode/homograph domains (<code>xn--…</code>), typosquatted lookalikes of saved accounts, and unencrypted HTTP logins (localhost/LAN excluded).
+                      </small>
+                    </div>
+                    <input
+                      id="phishing-guard-toggle"
+                      type="checkbox"
+                      checked={settings.phishingGuardEnabled}
+                      onChange={(e) =>
+                        void handleUpdateSettings({ phishingGuardEnabled: e.target.checked })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="card">
                   <h2>Clipboard Auto-Clear</h2>
                   <p className="card-desc">
                     Automatically clear copied 2FA and recovery codes from your clipboard, even after the popup closes. Requires no clipboard-read permission.

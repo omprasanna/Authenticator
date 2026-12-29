@@ -136,6 +136,44 @@ export function scoreDomainMatch(account: Account, activeHostname: string | null
 }
 
 /**
+ * Returns unique lowercase known domains for an account from explicit mappings,
+ * built-in issuer aliases, and domain-like issuer names.
+ */
+export function getKnownDomainsForAccount(
+  account: Pick<Account, 'issuer' | 'domains'>,
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const add = (raw: string | undefined | null) => {
+    const clean = extractHostname(raw);
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  };
+
+  for (const d of account.domains ?? []) {
+    add(d);
+  }
+
+  const issuer = (account.issuer ?? '').trim();
+  if (issuer) {
+    const issuerKey = normalizeToken(issuer);
+    const aliases = Object.prototype.hasOwnProperty.call(ISSUER_DOMAIN_ALIASES, issuerKey)
+      ? ISSUER_DOMAIN_ALIASES[issuerKey]
+      : undefined;
+    if (aliases) {
+      for (const alias of aliases) add(alias);
+    }
+    if (issuer.includes('.')) {
+      add(issuer);
+    }
+  }
+
+  return out;
+}
+
+/**
  * Returns true if the account has explicit domains, a known issuer alias,
  * or a domain-like issuer string that enables smart site matching / autofill.
  */

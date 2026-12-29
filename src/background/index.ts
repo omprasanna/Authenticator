@@ -3,6 +3,7 @@ import { extractHostname } from '../core/domain-match';
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { resolveInstantAutofillAccount } from '../core/keyboard-nav';
 import { generateAccountCode } from '../core/otp';
+import { assessActivePageSecurity } from '../core/phishing-guard';
 import { decodeQrFromDataUrl, parseScannedQrPayload } from '../core/qr-decode';
 import { isSyncStorageKey } from '../core/sync-chunks';
 import type { Account, BgMessage, BgResponse, CaptureRect } from '../core/types';
@@ -517,6 +518,31 @@ async function runTabOtpAction(options: {
       );
       return;
     }
+
+    const guardUrls = state.settings.phishingGuardEnabled
+      ? Array.from(
+          new Set(
+            (isSubframeContext
+              ? [options.frameUrl, options.pageUrl]
+              : [options.pageUrl, options.frameUrl]
+            ).filter((u): u is string => Boolean(u)),
+          ),
+        )
+      : [];
+    const guardAssessments = guardUrls.map((u) =>
+      assessActivePageSecurity(u, state.accounts),
+    );
+
+    const highRisk = guardAssessments.find((a) => a.highestSeverity === 'high');
+    if (highRisk) {
+      await showPageToast(
+        options.tabId,
+        `Blocked: ${highRisk.warnings[0].title} (${highRisk.hostname}). Open Authenticator to review.`,
+        'error',
+      );
+      return;
+    }
+
     if (decision.status === 'no_match') {
       await showPageToast(
         options.tabId,
@@ -532,6 +558,20 @@ async function runTabOtpAction(options: {
         'warning',
       );
       return;
+    }
+
+    if (options.mode === 'fill') {
+      const insecureHttp = guardAssessments.find((a) =>
+        a.warnings.some((w) => w.reason === 'insecure_http'),
+      );
+      if (insecureHttp) {
+        await showPageToast(
+          options.tabId,
+          `Blocked autofill on unencrypted HTTP (${insecureHttp.hostname}). Open Authenticator to copy manually.`,
+          'warning',
+        );
+        return;
+      }
     }
 
     const { code, remainingSeconds } = await generateAccountCode(

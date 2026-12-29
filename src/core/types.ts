@@ -62,6 +62,8 @@ export interface Settings {
   timeOffsetSeconds: number;
   /** UI display language ('auto' follows browser locale) */
   language: LanguagePreference;
+  /** Warn and guard against punycode, lookalike, and non-HTTPS pages before autofill/copy */
+  phishingGuardEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -75,6 +77,7 @@ export const DEFAULT_SETTINGS: Settings = {
   compactMode: false,
   timeOffsetSeconds: 0,
   language: 'auto',
+  phishingGuardEnabled: true,
 };
 
 export interface SyncEnvelopeMeta {
