@@ -1,6 +1,7 @@
 import {
   extractHostname,
   getMatchingAccounts,
+  isDefaultAccountForDomain,
   isStrictDomainLocked,
   matchesStrictDomain,
 } from './domain-match';
@@ -156,6 +157,12 @@ export function resolveInstantAutofillAccount(options: {
       return { status: 'ready', hostname: primaryHost, account: primary.allowed[0] };
     }
     if (primary.allowed.length > 1) {
+      const explicitDefault = primary.allowed.find((acc) =>
+        isDefaultAccountForDomain(acc, primaryHost),
+      );
+      if (explicitDefault) {
+        return { status: 'ready', hostname: primaryHost, account: explicitDefault };
+      }
       return { status: 'multiple_matches', hostname: primaryHost, accounts: primary.allowed };
     }
   }
@@ -168,6 +175,12 @@ export function resolveInstantAutofillAccount(options: {
       return { status: 'ready', hostname: secondaryHost, account: secondary.allowed[0] };
     }
     if (secondary.allowed.length > 1) {
+      const explicitDefault = secondary.allowed.find((acc) =>
+        isDefaultAccountForDomain(acc, secondaryHost),
+      );
+      if (explicitDefault) {
+        return { status: 'ready', hostname: secondaryHost, account: explicitDefault };
+      }
       return { status: 'multiple_matches', hostname: secondaryHost, accounts: secondary.allowed };
     }
   }

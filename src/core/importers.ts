@@ -117,6 +117,16 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
       ? Math.floor(obj.lastUsedAt)
       : undefined;
 
+  const defaultForDomains = Array.isArray(obj.defaultForDomains)
+    ? Array.from(
+        new Set(
+          obj.defaultForDomains
+            .map((d) => extractHostname(String(d)) ?? String(d).trim().toLowerCase())
+            .filter(Boolean),
+        ),
+      )
+    : [];
+
   return {
     id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : crypto.randomUUID(),
     type,
@@ -140,6 +150,7 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
     ...(color ? { color } : {}),
     ...(obj.strictDomainLock === true ? { strictDomainLock: true } : {}),
     ...(typeof obj.autoSubmit === 'boolean' ? { autoSubmit: obj.autoSubmit } : {}),
+    ...(defaultForDomains.length > 0 ? { defaultForDomains } : {}),
     ...(lastUsedAt !== undefined ? { lastUsedAt } : {}),
   };
 }

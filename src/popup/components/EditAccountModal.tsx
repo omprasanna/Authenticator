@@ -35,6 +35,7 @@ export function EditAccountModal({
   const [domainsText, setDomainsText] = useState('');
   const [strictDomainLock, setStrictDomainLock] = useState(false);
   const [autoSubmit, setAutoSubmit] = useState(false);
+  const [defaultDomainsText, setDefaultDomainsText] = useState('');
   const [notes, setNotes] = useState('');
   const [color, setColor] = useState('');
 
@@ -46,6 +47,7 @@ export function EditAccountModal({
       setDomainsText(account.domains.join(', '));
       setStrictDomainLock(Boolean(account.strictDomainLock));
       setAutoSubmit(Boolean(account.autoSubmit));
+      setDefaultDomainsText((account.defaultForDomains ?? []).join(', '));
       setNotes(account.notes ?? '');
       setColor(isValidHexColor(account.color) ? account.color.trim().toLowerCase() : '');
     }
@@ -55,6 +57,11 @@ export function EditAccountModal({
     e.preventDefault();
     if (!account) return;
     const domains = domainsText
+      .split(/[,\n]/)
+      .map((d) => extractHostname(d) ?? d.trim().toLowerCase())
+      .filter(Boolean);
+
+    const defaultForDomains = defaultDomainsText
       .split(/[,\n]/)
       .map((d) => extractHostname(d) ?? d.trim().toLowerCase())
       .filter(Boolean);
@@ -69,6 +76,8 @@ export function EditAccountModal({
       domains: Array.from(new Set(domains)),
       strictDomainLock: strictDomainLock ? true : undefined,
       autoSubmit: autoSubmit ? true : undefined,
+      defaultForDomains:
+        defaultForDomains.length > 0 ? Array.from(new Set(defaultForDomains)) : undefined,
       notes: notes.trim() || undefined,
       color: normalizedColor,
     });
@@ -147,6 +156,16 @@ export function EditAccountModal({
               placeholder="github.com, gist.github.com"
               value={domainsText}
               onChange={(e) => setDomainsText(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="edit-default-domains">Default for Domains (Alt+Shift+A)</label>
+            <input
+              id="edit-default-domains"
+              className="input"
+              placeholder="e.g. github.com (primary account when multiple match)"
+              value={defaultDomainsText}
+              onChange={(e) => setDefaultDomainsText(e.target.value)}
             />
           </div>
           <label className="edit-check-row" htmlFor="edit-strict-domain-lock">

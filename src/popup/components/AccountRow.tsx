@@ -15,6 +15,7 @@ import {
   PinIcon,
   QrIcon,
   RefreshIcon,
+  StarIcon,
   TrashIcon,
 } from '../../shared/Icons';
 
@@ -23,6 +24,7 @@ interface AccountRowProps {
   codeInfo?: GeneratedCodeInfo;
   faviconUrl?: string | null;
   matched?: boolean;
+  isDefaultDomain?: boolean;
   selected?: boolean;
   shortcutNumber?: number;
   copied: boolean;
@@ -41,6 +43,7 @@ interface AccountRowProps {
   onCopy: (account: Account, code: string) => void;
   onAutofill: (account: Account, code: string) => void;
   onAutofillNext?: (account: Account) => void;
+  onSetDefaultDomain?: (account: Account) => void;
   onToggleReveal?: (accountId: string) => void;
   onTogglePin: (account: Account) => void;
   onOpenRecovery: (account: Account) => void;
@@ -59,6 +62,7 @@ export function AccountRow({
   codeInfo,
   faviconUrl,
   matched = false,
+  isDefaultDomain = false,
   selected = false,
   shortcutNumber,
   copied,
@@ -77,6 +81,7 @@ export function AccountRow({
   onCopy,
   onAutofill,
   onAutofillNext,
+  onSetDefaultDomain,
   onToggleReveal,
   onTogglePin,
   onOpenRecovery,
@@ -136,6 +141,29 @@ export function AccountRow({
 
   const toolButtons = (
     <>
+      {matched && onSetDefaultDomain && (
+        <button
+          type="button"
+          className={`btn-icon${isDefaultDomain ? ' active' : ''}`}
+          title={
+            isDefaultDomain
+              ? 'Default account for this domain'
+              : 'Set as primary/default account for this domain (Alt+Shift+A)'
+          }
+          aria-label={
+            isDefaultDomain
+              ? 'Default account for this domain'
+              : 'Set as default account for this domain'
+          }
+          onClick={() => {
+            setActionsOpen(false);
+            onSetDefaultDomain(account);
+          }}
+          style={isDefaultDomain ? { color: 'var(--accent)' } : undefined}
+        >
+          <StarIcon size={13} filled={isDefaultDomain} />
+        </button>
+      )}
       <button
         type="button"
         className="btn-icon"
@@ -240,6 +268,15 @@ export function AccountRow({
                   {account.issuer}
                 </span>
                 {account.pinned && <PinIcon size={10} className="compact-pin-mark" />}
+                {isDefaultDomain && (
+                  <span
+                    className="type-tag default-tag"
+                    title="Default account for this domain"
+                    style={{ fontSize: 9, padding: '1px 4px', backgroundColor: 'var(--accent)', color: '#fff' }}
+                  >
+                    DEFAULT
+                  </span>
+                )}
               </div>
               <div className="account-label" title={account.label}>
                 {account.label}
@@ -437,6 +474,15 @@ export function AccountRow({
                     title="Strict Domain-Lock enabled for this account"
                   >
                     LOCK
+                  </span>
+                )}
+                {isDefaultDomain && (
+                  <span
+                    className="type-tag default-tag"
+                    title="Default account for this domain (Alt+Shift+A)"
+                    style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+                  >
+                    DEFAULT
                   </span>
                 )}
                 {account.folder && (

@@ -5,6 +5,7 @@ import {
   canAutofillAccountOnHost,
   extractHostname,
   getMatchingAccounts,
+  isDefaultAccountForDomain,
   isStrictDomainLocked,
   matchesStrictDomain,
   scoreDomainMatch,
@@ -726,6 +727,40 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
     );
   }
 
+  async function handleSetDefaultDomain(account: Account): Promise<void> {
+    if (!activeHostname) return;
+    const host = activeHostname.toLowerCase();
+    const isCurrentlyDefault = isDefaultAccountForDomain(account, host);
+
+    await updateAccounts((latest) =>
+      latest.map((a) => {
+        const currentDefaults = (a.defaultForDomains ?? []).filter((d) => d.toLowerCase() !== host);
+        if (a.id === account.id) {
+          if (isCurrentlyDefault) {
+            return {
+              ...a,
+              defaultForDomains: currentDefaults.length > 0 ? currentDefaults : undefined,
+            };
+          }
+          return {
+            ...a,
+            defaultForDomains: [...currentDefaults, host],
+          };
+        }
+        return {
+          ...a,
+          defaultForDomains: currentDefaults.length > 0 ? currentDefaults : undefined,
+        };
+      }),
+    );
+
+    flashStatus(
+      isCurrentlyDefault
+        ? `Removed default for ${activeHostname}`
+        : `Set ${account.issuer} as default for ${activeHostname} (Alt+Shift+A)`,
+    );
+  }
+
   async function handleTogglePrivacyMode(): Promise<void> {
     const next = await saveSettings({ privacyMode: !settings.privacyMode });
     setSettings(next);
@@ -1279,6 +1314,8 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                         codeInfo={codes[acc.id]}
                         faviconUrl={resolveFaviconForAccount(acc, faviconCache)}
                         matched
+                        isDefaultDomain={isDefaultAccountForDomain(acc, activeHostname)}
+                        onSetDefaultDomain={(a) => void handleSetDefaultDomain(a)}
                         selected={selectedIndex === idx}
                         shortcutNumber={idx < 9 ? idx + 1 : undefined}
                         copied={copiedId === acc.id}

@@ -40,6 +40,8 @@ export interface Account {
   lastUsedAt?: number;
   /** Optional per-account override to auto-submit the 2FA form after autofill */
   autoSubmit?: boolean;
+  /** Specific hostnames where this account is the primary/default for Alt+Shift+A */
+  defaultForDomains?: string[];
 }
 
 export type ThemePreference = 'system' | 'dark' | 'light';
