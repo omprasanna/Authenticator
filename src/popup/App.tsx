@@ -43,7 +43,13 @@ import {
   SearchIcon,
   SettingsIcon,
   ShieldIcon,
+  SidePanelIcon,
 } from '../shared/Icons';
+import {
+  isSidePanelSupported,
+  openSidePanelFromPopup,
+  type UiSurface,
+} from '../shared/side-panel';
 import { ModalDialog } from '../shared/ModalDialog';
 import { applyTheme } from '../shared/theme';
 import { useAutoLockActivity } from '../shared/useAutoLockActivity';
@@ -68,7 +74,8 @@ import { RecoveryCodesModal } from './components/RecoveryCodesModal';
 import { ShowQrModal } from './components/ShowQrModal';
 import { UnlockView } from './components/UnlockView';
 
-export function App() {
+export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
+  const showSidePanelBtn = surface === 'popup' && isSidePanelSupported();
   const [loading, setLoading] = useState(true);
   const [encrypted, setEncrypted] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -208,6 +215,36 @@ export function App() {
     ext.storage.onChanged.addListener(onStorageChanged);
     return () => ext.storage.onChanged.removeListener(onStorageChanged);
   }, [refreshState]);
+
+  useEffect(() => {
+    if (surface !== 'sidepanel') return;
+    let cancelled = false;
+    const syncActiveTab = () => {
+      void getActiveTab().then((tab) => {
+        if (cancelled) return;
+        setActiveTabId(tab?.id ?? null);
+        setActiveWindowId(tab?.windowId ?? null);
+        setActiveTabInfo(tab ? { id: tab.id, url: tab.url, favIconUrl: tab.favIconUrl } : null);
+        setActiveHostname(extractHostname(tab?.url));
+      });
+    };
+    const onTabUpdated = (
+      _tabId: number,
+      changeInfo: { url?: string; status?: string },
+      tab: { active?: boolean },
+    ) => {
+      if (tab.active && (changeInfo.url !== undefined || changeInfo.status === 'complete')) {
+        syncActiveTab();
+      }
+    };
+    ext.tabs?.onActivated?.addListener(syncActiveTab);
+    ext.tabs?.onUpdated?.addListener(onTabUpdated);
+    return () => {
+      cancelled = true;
+      ext.tabs?.onActivated?.removeListener(syncActiveTab);
+      ext.tabs?.onUpdated?.removeListener(onTabUpdated);
+    };
+  }, [surface]);
 
   // Capture & cache active tab favicon locally when a matching non-brand account lacks a fresh icon
   useEffect(() => {
@@ -382,6 +419,22 @@ export function App() {
       .catch(() => openOptionsPage());
   }
 
+  async function handleOpenSidePanel(): Promise<void> {
+    try {
+      const opened = await openSidePanelFromPopup({
+        windowId: activeWindowId,
+        tabId: activeTabId,
+      });
+      if (opened) {
+        window.close();
+      } else {
+        flashStatus('Side panel is unavailable in this browser');
+      }
+    } catch {
+      flashStatus('Could not open side panel');
+    }
+  }
+
   async function handleLock(): Promise<void> {
     await lockVault();
     await sendRuntimeMessage({ type: 'LOCK_VAULT' });
@@ -443,7 +496,11 @@ export function App() {
 
   async function handleStartScreenCapture(): Promise<void> {
     if (activeTabId === null || activeWindowId === null || !activeHostname) {
-      flashStatus('Open a regular webpage (http/https) to capture QR codes');
+      flashStatus(
+        surface === 'sidepanel'
+          ? 'Press Alt+Shift+Q to scan the active page, or click + to upload/paste a QR image.'
+          : 'Open a regular webpage (http/https) to capture QR codes',
+      );
       return;
     }
 
@@ -464,9 +521,15 @@ export function App() {
         flashStatus(res?.error || 'Could not start capture on this page');
         return;
       }
-      window.close();
+      if (surface === 'popup') {
+        window.close();
+      }
     } catch {
-      flashStatus('Cannot capture restricted browser pages — use Image Upload instead');
+      flashStatus(
+        surface === 'sidepanel'
+          ? 'Press Alt+Shift+Q to scan the active page, or click + to upload/paste a QR image.'
+          : 'Cannot capture restricted browser pages — use Image Upload instead',
+      );
     }
   }
 
@@ -499,14 +562,20 @@ export function App() {
 
       if (res.filled) {
         flashStatus(`Filled ${account.issuer} code`);
-        setTimeout(() => window.close(), 450);
+        if (surface === 'popup') {
+          setTimeout(() => window.close(), 450);
+        }
       } else {
         await navigator.clipboard.writeText(code);
         void scheduleClipboardAutoClear(
           settings.clipboardClearSeconds,
           account.type === 'hotp' ? undefined : codes[account.id]?.remainingSeconds,
         );
-        flashStatus('No OTP box found — code copied to clipboard');
+        flashStatus(
+          surface === 'sidepanel'
+            ? 'Code copied — press Alt+Shift+A or right-click to autofill from Side Panel'
+            : 'No OTP box found — code copied to clipboard',
+        );
       }
     } catch {
       await navigator.clipboard.writeText(code);
@@ -514,7 +583,11 @@ export function App() {
         settings.clipboardClearSeconds,
         account.type === 'hotp' ? undefined : codes[account.id]?.remainingSeconds,
       );
-      flashStatus('Autofill unavailable on this page — code copied');
+      flashStatus(
+        surface === 'sidepanel'
+          ? 'Code copied — press Alt+Shift+A or right-click to autofill from Side Panel'
+          : 'Autofill unavailable on this page — code copied',
+      );
     }
   }
 
@@ -775,7 +848,7 @@ export function App() {
   ]);
 
   return (
-    <div className="popup-shell">
+    <div className={`popup-shell${surface === 'sidepanel' ? ' sidepanel' : ''}`}>
       <header className="popup-header">
         <div className="brand">
           <div className="brand-mark">
@@ -818,6 +891,18 @@ export function App() {
             </>
           )}
 
+          {showSidePanelBtn && (
+            <button
+              type="button"
+              className="btn-icon"
+              title={tr('openSidePanel')}
+              aria-label={tr('openSidePanel')}
+              onClick={() => void handleOpenSidePanel()}
+            >
+              <SidePanelIcon size={15} />
+            </button>
+          )}
+
           {encrypted && !locked && (
             <button
               type="button"
@@ -853,7 +938,7 @@ export function App() {
           passkeyEnabled={passkeyEnabled}
           onUnlock={handleUnlock}
           onUnlockWithPasskey={handleUnlockWithPasskey}
-          onOpenTabUnlock={openUnlockTab}
+          onOpenTabUnlock={surface === 'popup' ? openUnlockTab : undefined}
         />
       ) : (
         <>

@@ -12,6 +12,7 @@
   "privacyModeOn": { "message": "गोपनीयता मोड बंद करें (कोड दिखाएँ)" },
   "privacyModeOff": { "message": "गोपनीयता मोड चालू करें (कोड छुपाएँ)" },
   "lockVault": { "message": "वॉल्ट लॉक करें" },
+  "openSidePanel": { "message": "साइड पैनल में खोलें" },
   "openSettings": { "message": "सेटिंग्स खोलें" },
   "searchPlaceholder": { "message": "खाते या डोमेन खोजें… (/)" },
   "compactViewOn": { "message": "आरामदायक दृश्य पर जाएँ" },

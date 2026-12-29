@@ -12,6 +12,7 @@
   "privacyModeOn": { "message": "Désactiver le mode privé (afficher les codes)" },
   "privacyModeOff": { "message": "Activer le mode privé (masquer les codes)" },
   "lockVault": { "message": "Verrouiller le coffre" },
+  "openSidePanel": { "message": "Ouvrir dans le panneau latéral" },
   "openSettings": { "message": "Ouvrir les paramètres" },
   "searchPlaceholder": { "message": "Rechercher comptes ou domaines… (/)" },
   "compactViewOn": { "message": "Passer en vue confortable" },

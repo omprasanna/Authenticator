@@ -12,6 +12,7 @@
   "privacyModeOn": { "message": "Datenschutzmodus deaktivieren (Codes zeigen)" },
   "privacyModeOff": { "message": "Datenschutzmodus aktivieren (Codes verbergen)" },
   "lockVault": { "message": "Tresor sperren" },
+  "openSidePanel": { "message": "In Seitenleiste öffnen" },
   "openSettings": { "message": "Einstellungen öffnen" },
   "searchPlaceholder": { "message": "Konten oder Domains suchen… (/)" },
   "compactViewOn": { "message": "Zur komfortablen Ansicht wechseln" },

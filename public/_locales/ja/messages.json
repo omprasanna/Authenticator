@@ -12,6 +12,7 @@
   "privacyModeOn": { "message": "プライバシーモードをオフ（コードを表示）" },
   "privacyModeOff": { "message": "プライバシーモードをオン（コードを隠す）" },
   "lockVault": { "message": "ボールトをロック" },
+  "openSidePanel": { "message": "サイドパネルで開く" },
   "openSettings": { "message": "設定を開く" },
   "searchPlaceholder": { "message": "アカウントやドメインを検索… (/)" },
   "compactViewOn": { "message": "標準表示に切り替え" },

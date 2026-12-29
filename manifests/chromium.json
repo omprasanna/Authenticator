@@ -1,6 +1,9 @@
 {
   "minimum_chrome_version": "116",
-  "permissions": ["offscreen"],
+  "permissions": ["offscreen", "sidePanel"],
+  "side_panel": {
+    "default_path": "sidepanel/index.html"
+  },
   "background": {
     "service_worker": "background/index.js",
     "type": "module"

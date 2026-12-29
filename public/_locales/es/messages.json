@@ -12,6 +12,7 @@
   "privacyModeOn": { "message": "Desactivar modo privacidad (mostrar códigos)" },
   "privacyModeOff": { "message": "Activar modo privacidad (ocultar códigos)" },
   "lockVault": { "message": "Bloquear bóveda" },
+  "openSidePanel": { "message": "Abrir en panel lateral" },
   "openSettings": { "message": "Abrir ajustes" },
   "searchPlaceholder": { "message": "Buscar cuentas o dominios… (/)" },
   "compactViewOn": { "message": "Cambiar a vista cómoda" },

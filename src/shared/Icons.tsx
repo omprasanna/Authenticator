@@ -254,3 +254,12 @@ export function FingerprintIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function SidePanelIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props.size, props)}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <line x1="15" y1="4" x2="15" y2="20" />
+    </svg>
+  );
+}

@@ -127,6 +127,7 @@ async function buildTarget(target) {
         input: {
           popup: path.join(ROOT, 'src/popup/index.html'),
           options: path.join(ROOT, 'src/options/index.html'),
+          sidepanel: path.join(ROOT, 'src/sidepanel/index.html'),
           ...(target === 'chromium'
             ? { offscreen: path.join(ROOT, 'src/offscreen/clipboard.html') }
             : {}),

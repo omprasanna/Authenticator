@@ -12,6 +12,7 @@
   "privacyModeOn": { "message": "Disable Privacy Mode (show codes)" },
   "privacyModeOff": { "message": "Enable Privacy Mode (hide codes)" },
   "lockVault": { "message": "Lock Vault" },
+  "openSidePanel": { "message": "Open in Side Panel" },
   "openSettings": { "message": "Open settings" },
   "searchPlaceholder": { "message": "Search accounts or domains… (/)" },
   "compactViewOn": { "message": "Switch to Comfortable View" },

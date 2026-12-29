@@ -75,6 +75,7 @@ English
 | `alarms` | permissions | Powers the user-configurable inactivity auto-lock timer when master passphrase encryption is enabled and optional clipboard auto-clear timer. |
 | `clipboardWrite` | permissions | Allows copying 2FA verification codes, recovery codes, and account setup URIs to the clipboard when the user clicks to copy, and clearing them automatically when clipboard auto-clear is enabled. |
 | `offscreen` | permissions (Chromium only) | Creates a short-lived offscreen document solely to write copied 2FA codes from the context menu and clear copied 2FA/recovery codes from the clipboard after the configured timeout without requiring the `clipboardRead` permission. |
+| `sidePanel` | permissions (Chromium only) | Allows users to optionally dock Authenticator into the browser's built-in side panel by clicking the side panel button in the popup. The popup remains the default toolbar experience. |
 
 ---
 
