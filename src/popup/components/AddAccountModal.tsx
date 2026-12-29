@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { isValidBase32, normalizeBase32 } from '../../core/base32';
 import { createAccountFromParsed } from '../../core/importers';
+import { decryptAccountShare, isEncryptedAccountShare } from '../../core/account-share';
 import { decodeQrFromBlob, parseScannedQrPayload } from '../../core/qr-decode';
 import type { Account, OtpAlgorithm, OtpType } from '../../core/types';
 import { ScanIcon, UploadIcon } from '../../shared/Icons';
@@ -28,6 +29,8 @@ export function AddAccountModal({
   const [uriInput, setUriInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sharePassphrase, setSharePassphrase] = useState('');
+  const [pendingSharePayload, setPendingSharePayload] = useState<string | null>(null);
 
   // Manual entry fields
   const [issuer, setIssuer] = useState('');
@@ -48,6 +51,8 @@ export function AddAccountModal({
       setError(null);
       setUriInput('');
       setDomain(activeHostname ?? '');
+      setSharePassphrase('');
+      setPendingSharePayload(null);
     }
   }, [open, activeHostname]);
 
@@ -83,6 +88,16 @@ export function AddAccountModal({
         setError('No QR code detected in that image. Try a clearer or higher-resolution image.');
         return;
       }
+      if (isEncryptedAccountShare(decoded)) {
+        if (sharePassphrase.trim()) {
+          const acc = await decryptAccountShare(decoded, sharePassphrase);
+          await onAddAccounts([acc]);
+          onClose();
+          return;
+        }
+        setPendingSharePayload(decoded);
+        return;
+      }
       const parsed = parseScannedQrPayload(decoded);
       const accounts = parsed.map((p) =>
         createAccountFromParsed(p, { hostname: activeHostname }),
@@ -99,18 +114,51 @@ export function AddAccountModal({
 
   async function handleUriSubmit(e: FormEvent): Promise<void> {
     e.preventDefault();
-    if (!uriInput.trim()) return;
+    const trimmed = uriInput.trim();
+    if (!trimmed) return;
     setError(null);
     setBusy(true);
     try {
-      const parsed = parseScannedQrPayload(uriInput);
+      if (isEncryptedAccountShare(trimmed)) {
+        if (sharePassphrase.trim()) {
+          const acc = await decryptAccountShare(trimmed, sharePassphrase);
+          await onAddAccounts([acc]);
+          onClose();
+          return;
+        }
+        setPendingSharePayload(trimmed);
+        return;
+      }
+      const parsed = parseScannedQrPayload(trimmed);
       const accounts = parsed.map((p) =>
         createAccountFromParsed(p, { hostname: activeHostname }),
       );
       await onAddAccounts(accounts);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid URI');
+      setError(err instanceof Error ? err.message : 'Invalid URI or payload');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDecryptShareSubmit(e: FormEvent): Promise<void> {
+    e.preventDefault();
+    if (!pendingSharePayload) return;
+    if (!sharePassphrase.trim()) {
+      setError('Please enter the decryption passphrase.');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const acc = await decryptAccountShare(pendingSharePayload, sharePassphrase);
+      await onAddAccounts([acc]);
+      setPendingSharePayload(null);
+      setSharePassphrase('');
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to decrypt shared account');
     } finally {
       setBusy(false);
     }
@@ -202,80 +250,125 @@ export function AddAccountModal({
       {error && <div className="alert alert-error">{error}</div>}
 
       {tab === 'qr' ? (
-        <div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ width: '100%', marginBottom: 10 }}
-            onClick={() => {
-              onClose();
-              onStartScreenCapture();
-            }}
-          >
-            <ScanIcon size={15} />
-            Capture QR from Current Page
-          </button>
-
-          <div
-            className={`dropzone${dragActive ? ' active' : ''}`}
-            onClick={() => fileInputRef.current?.click()}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragActive(true);
-            }}
-            onDragLeave={() => setDragActive(false)}
-            onDrop={handleDrop}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                fileInputRef.current?.click();
-              }
-            }}
-          >
-            <UploadIcon size={20} style={{ color: 'var(--accent)' }} />
-            <div style={{ fontWeight: 600, fontSize: 12.5 }}>
-              {busy ? 'Decoding QR image…' : 'Upload, Drop, or Paste (Ctrl+V) QR Image'}
+        pendingSharePayload ? (
+          <form onSubmit={(e) => void handleDecryptShareSubmit(e)} style={{ padding: '4px 0' }}>
+            <div style={{ fontSize: 13, fontWeight: 650, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>🔒 Encrypted Account Share</span>
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              Supports standard 2FA & Google Authenticator export QRs
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 12, lineHeight: 1.4 }}>
+              This account was shared with end-to-end AES-256-GCM encryption. Enter the passphrase to decrypt and add it to your vault.
             </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleImageBlob(file);
-                e.target.value = '';
-              }}
-            />
-          </div>
-
-          <form onSubmit={(e) => void handleUriSubmit(e)}>
             <div className="field">
-              <label htmlFor="otp-uri-input">Or paste otpauth:// / migration URI</label>
+              <label htmlFor="share-passphrase-prompt">Decryption Passphrase</label>
               <input
-                id="otp-uri-input"
-                type="text"
+                id="share-passphrase-prompt"
+                type="password"
                 className="input"
-                placeholder="otpauth://totp/GitHub:you@example.com?secret=..."
-                value={uriInput}
-                onChange={(e) => setUriInput(e.target.value)}
+                autoFocus
+                placeholder="Enter passphrase"
+                value={sharePassphrase}
+                onChange={(e) => setSharePassphrase(e.target.value)}
               />
             </div>
-            <button
-              type="submit"
-              className="btn"
-              style={{ width: '100%' }}
-              disabled={busy || !uriInput.trim()}
-            >
-              Import URI
-            </button>
+            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  setPendingSharePayload(null);
+                  setSharePassphrase('');
+                  setError(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ flex: 1 }}
+                disabled={busy || !sharePassphrase.trim()}
+              >
+                {busy ? 'Decrypting…' : 'Decrypt & Add'}
+              </button>
+            </div>
           </form>
-        </div>
+        ) : (
+          <div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: '100%', marginBottom: 10 }}
+              onClick={() => {
+                onClose();
+                onStartScreenCapture();
+              }}
+            >
+              <ScanIcon size={15} />
+              Capture QR from Current Page
+            </button>
+
+            <div
+              className={`dropzone${dragActive ? ' active' : ''}`}
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={handleDrop}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+            >
+              <UploadIcon size={20} style={{ color: 'var(--accent)' }} />
+              <div style={{ fontWeight: 600, fontSize: 12.5 }}>
+                {busy ? 'Decoding QR image…' : 'Upload, Drop, or Paste (Ctrl+V) QR Image'}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                Supports standard 2FA, migration, & encrypted share QRs
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleImageBlob(file);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+
+            <form onSubmit={(e) => void handleUriSubmit(e)}>
+              <div className="field">
+                <label htmlFor="otp-uri-input">Or paste otpauth://, migration URI, or encrypted share snippet</label>
+                <input
+                  id="otp-uri-input"
+                  type="text"
+                  className="input"
+                  placeholder="otpauth://... or authshare://v1?..."
+                  value={uriInput}
+                  onChange={(e) => setUriInput(e.target.value)}
+                />
+              </div>
+              <button
+                type="submit"
+                className="btn"
+                style={{ width: '100%' }}
+                disabled={busy || !uriInput.trim()}
+              >
+                Import URI / Payload
+              </button>
+            </form>
+          </div>
+        )
       ) : (
         <form onSubmit={(e) => void handleManualSubmit(e)}>
           <div className="field">

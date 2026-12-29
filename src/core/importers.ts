@@ -6,6 +6,7 @@ import { parseGoogleMigrationUri } from './google-migration';
 import { buildOtpAuthUri, parseOtpAuthUri, type ParsedOtpAccount } from './otpauth';
 import { sanitizeRecoveryCodes } from './recovery-codes';
 import { hexToBytes, scryptDeriveBytes } from './scrypt';
+import { decryptAccountShare, isEncryptedAccountShare } from './account-share';
 import type { Account, BackupFileV1, OtpAlgorithm, OtpType } from './types';
 
 export interface ImportResult {
@@ -882,6 +883,12 @@ export async function parseImportText(
   const trimmed = content.replace(/^\uFEFF/, '').trim();
   if (!trimmed) {
     return { accounts: [], errors: ['Import content is empty'] };
+  }
+
+  // 0. One-time encrypted account share (URI, text snippet, or JSON)
+  if (isEncryptedAccountShare(trimmed)) {
+    const acc = await decryptAccountShare(trimmed, password);
+    return { accounts: [acc], errors: [] };
   }
 
   // 1. JSON formats
