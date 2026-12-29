@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveBrandForAccount } from '../core/brand-icons';
 import { DEFAULT_BACKUP_META, getBackupReminderState } from '../core/backup-reminder';
-import { extractHostname, getMatchingAccounts, scoreDomainMatch } from '../core/domain-match';
+import {
+  canAutofillAccountOnHost,
+  extractHostname,
+  getMatchingAccounts,
+  isStrictDomainLocked,
+  matchesStrictDomain,
+  scoreDomainMatch,
+} from '../core/domain-match';
 import {
   FAVICON_CACHE_KEY,
   isFaviconCacheFresh,
@@ -612,7 +619,12 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
       await touchVaultActivity({ force: true });
     }
     try {
-      const res = await autofillCodeInTab(activeTabId, code);
+      const strictLocked = isStrictDomainLocked(account, settings.strictDomainLock);
+      const res = await autofillCodeInTab(activeTabId, code, {
+        allowHost: strictLocked
+          ? (host) => matchesStrictDomain(account, host)
+          : undefined,
+      });
 
       if (res.filled) {
         flashStatus(`Filled ${account.issuer} code`);
@@ -646,6 +658,13 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
   }
 
   async function handleAutofill(account: Account, code: string): Promise<void> {
+    const check = canAutofillAccountOnHost(account, activeHostname, settings.strictDomainLock);
+    if (!check.allowed && check.reason === 'strict_domain_lock') {
+      flashStatus(
+        `Fill blocked by Strict Domain-Lock on ${activeHostname || 'this page'}`,
+      );
+      return;
+    }
     if (shouldConfirmRiskyAction('autofill')) {
       setPendingRiskyAction({ kind: 'autofill', account, code });
       return;
@@ -1192,7 +1211,14 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                       <span>{tr('currentSite')}</span>
                       <span className="site-badge">● {activeHostname}</span>
                     </div>
-                    {matchedAccounts.map((acc, idx) => (
+                    {matchedAccounts.map((acc, idx) => {
+                      const fillCheck = canAutofillAccountOnHost(
+                        acc,
+                        activeHostname,
+                        settings.strictDomainLock,
+                      );
+                      const autofillBlocked = canAutofill && !fillCheck.allowed;
+                      return (
                       <AccountRow
                         key={acc.id}
                         account={acc}
@@ -1208,6 +1234,12 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                         compact={settings.compactMode}
                         language={settings.language}
                         canAutofill={canAutofill}
+                        autofillBlocked={autofillBlocked}
+                        autofillBlockedTitle={
+                          autofillBlocked
+                            ? `Blocked by Strict Domain-Lock on ${activeHostname || 'this site'}`
+                            : undefined
+                        }
                         onCopy={(a, c) => void handleCopy(a, c)}
                         onAutofill={(a, c) => void handleAutofill(a, c)}
                         onToggleReveal={handleToggleReveal}
@@ -1218,7 +1250,8 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                         onEdit={setEditAccount}
                         onDelete={setDeleteAccount}
                       />
-                    ))}
+                      );
+                    })}
                   </section>
                 )}
 
@@ -1232,6 +1265,12 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                     )}
                     {filteredAccounts.map((acc, idx) => {
                       const globalIdx = matchedAccounts.length + idx;
+                      const fillCheck = canAutofillAccountOnHost(
+                        acc,
+                        activeHostname,
+                        settings.strictDomainLock,
+                      );
+                      const autofillBlocked = canAutofill && !fillCheck.allowed;
                       return (
                       <AccountRow
                         key={acc.id}
@@ -1247,6 +1286,12 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                         compact={settings.compactMode}
                         language={settings.language}
                         canAutofill={canAutofill}
+                        autofillBlocked={autofillBlocked}
+                        autofillBlockedTitle={
+                          autofillBlocked
+                            ? `Blocked by Strict Domain-Lock on ${activeHostname || 'this site'}`
+                            : undefined
+                        }
                         draggable={canReorder}
                         isDragging={dragId === acc.id}
                         isDragOver={dragOverId === acc.id && dragId !== acc.id}

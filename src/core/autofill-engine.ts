@@ -3,6 +3,7 @@ export interface OtpProbeResult {
   score: number;
   mode?: 'single' | 'split';
   hasFocus?: boolean;
+  hostname?: string;
 }
 
 export interface OtpFillResult {

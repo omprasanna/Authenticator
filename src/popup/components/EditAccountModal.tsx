@@ -33,6 +33,7 @@ export function EditAccountModal({
   const [label, setLabel] = useState('');
   const [folder, setFolder] = useState('');
   const [domainsText, setDomainsText] = useState('');
+  const [strictDomainLock, setStrictDomainLock] = useState(false);
   const [notes, setNotes] = useState('');
   const [color, setColor] = useState('');
 
@@ -42,6 +43,7 @@ export function EditAccountModal({
       setLabel(account.label);
       setFolder(account.folder);
       setDomainsText(account.domains.join(', '));
+      setStrictDomainLock(Boolean(account.strictDomainLock));
       setNotes(account.notes ?? '');
       setColor(isValidHexColor(account.color) ? account.color.trim().toLowerCase() : '');
     }
@@ -63,6 +65,7 @@ export function EditAccountModal({
       label: label.trim() || account.label,
       folder: folder.trim(),
       domains: Array.from(new Set(domains)),
+      strictDomainLock: strictDomainLock ? true : undefined,
       notes: notes.trim() || undefined,
       color: normalizedColor,
     });
@@ -143,6 +146,18 @@ export function EditAccountModal({
               onChange={(e) => setDomainsText(e.target.value)}
             />
           </div>
+          <label className="edit-check-row" htmlFor="edit-strict-domain-lock">
+            <input
+              id="edit-strict-domain-lock"
+              type="checkbox"
+              checked={strictDomainLock}
+              onChange={(e) => setStrictDomainLock(e.target.checked)}
+            />
+            <span>
+              <strong>Strict Domain Lock</strong>
+              <small>Block Fill and Alt+Shift+A on unmatched domains</small>
+            </span>
+          </label>
           <div className="field">
             <label htmlFor="edit-color-custom">Badge Color</label>
             <div className="color-picker-row">

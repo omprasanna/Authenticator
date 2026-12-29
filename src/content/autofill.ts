@@ -16,7 +16,10 @@ import { fillOtpInDocument, probeOtpInDocument } from '../core/autofill-engine';
       sendResponse: (res: unknown) => void,
     ) => {
       if (message?.type === 'AUTH_PROBE_OTP' && typeof message.codeLength === 'number') {
-        sendResponse(probeOtpInDocument(document, message.codeLength));
+        sendResponse({
+          ...probeOtpInDocument(document, message.codeLength),
+          hostname: window.location.hostname,
+        });
         return true;
       }
       if (message?.type === 'AUTH_AUTOFILL_CODE' && typeof message.code === 'string') {

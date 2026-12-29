@@ -32,6 +32,8 @@ interface AccountRowProps {
   compact?: boolean;
   language?: LanguagePreference;
   canAutofill: boolean;
+  autofillBlocked?: boolean;
+  autofillBlockedTitle?: string;
   draggable?: boolean;
   isDragging?: boolean;
   isDragOver?: boolean;
@@ -64,6 +66,8 @@ export function AccountRow({
   compact = false,
   language = 'auto',
   canAutofill,
+  autofillBlocked = false,
+  autofillBlockedTitle,
   draggable = false,
   isDragging = false,
   isDragOver = false,
@@ -288,8 +292,13 @@ export function AccountRow({
               {canAutofill && (
                 <button
                   type="button"
-                  className={`autofill-btn compact-fill-btn${matched ? ' primary' : ''}`}
-                  title="Fill code into current webpage (Shift+Enter or Alt+Shift+A)"
+                  className={`autofill-btn compact-fill-btn${matched && !autofillBlocked ? ' primary' : ''}${autofillBlocked ? ' blocked' : ''}`}
+                  disabled={autofillBlocked}
+                  title={
+                    autofillBlocked
+                      ? autofillBlockedTitle || 'Blocked by Strict Domain-Lock'
+                      : 'Fill code into current webpage (Shift+Enter or Alt+Shift+A)'
+                  }
                   aria-label={`Fill ${account.issuer} code`}
                   onClick={() => onAutofill(account, code)}
                 >
@@ -353,6 +362,14 @@ export function AccountRow({
                 {account.type !== 'totp' && (
                   <span className="type-tag">{account.type}</span>
                 )}
+                {account.strictDomainLock && (
+                  <span
+                    className="type-tag"
+                    title="Strict Domain-Lock enabled for this account"
+                  >
+                    LOCK
+                  </span>
+                )}
                 {account.folder && (
                   <span className="type-tag folder-tag" title={account.folder}>
                     {account.folder}
@@ -386,6 +403,14 @@ export function AccountRow({
                 </span>
                 {account.type !== 'totp' && (
                   <span className="type-tag">{account.type}</span>
+                )}
+                {account.strictDomainLock && (
+                  <span
+                    className="type-tag"
+                    title="Strict Domain-Lock enabled for this account"
+                  >
+                    LOCK
+                  </span>
                 )}
                 {account.folder && (
                   <span className="type-tag folder-tag" title={account.folder}>
@@ -463,8 +488,13 @@ export function AccountRow({
               {canAutofill && (
                 <button
                   type="button"
-                  className={`autofill-btn${matched ? ' primary' : ''}`}
-                  title="Fill code into current webpage (Shift+Enter or Alt+Shift+A)"
+                  className={`autofill-btn${matched && !autofillBlocked ? ' primary' : ''}${autofillBlocked ? ' blocked' : ''}`}
+                  disabled={autofillBlocked}
+                  title={
+                    autofillBlocked
+                      ? autofillBlockedTitle || 'Blocked by Strict Domain-Lock'
+                      : 'Fill code into current webpage (Shift+Enter or Alt+Shift+A)'
+                  }
                   onClick={() => onAutofill(account, code)}
                 >
                   <BoltIcon size={11} />

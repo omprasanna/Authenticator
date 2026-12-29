@@ -34,6 +34,8 @@ export interface Account {
   notes?: string;
   /** Optional custom hex badge color (e.g. "#4f46e5") */
   color?: string;
+  /** Optional per-account strict domain lock blocking autofill on unmatched domains */
+  strictDomainLock?: boolean;
 }
 
 export type ThemePreference = 'system' | 'dark' | 'light';
@@ -64,6 +66,8 @@ export interface Settings {
   language: LanguagePreference;
   /** Warn and guard against punycode, lookalike, and non-HTTPS pages before autofill/copy */
   phishingGuardEnabled: boolean;
+  /** Block Alt+Shift+A and one-click Fill on unmatched domains across all accounts */
+  strictDomainLock: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -78,6 +82,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timeOffsetSeconds: 0,
   language: 'auto',
   phishingGuardEnabled: true,
+  strictDomainLock: false,
 };
 
 export interface SyncEnvelopeMeta {

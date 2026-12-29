@@ -192,6 +192,61 @@ export function hasAutoDomainCoverage(
 }
 
 /**
+ * Returns true if Strict Domain-Lock applies to this account (via global setting or per-account toggle).
+ */
+export function isStrictDomainLocked(
+  account: Pick<Account, 'strictDomainLock'>,
+  globalStrictDomainLock: boolean,
+): boolean {
+  return Boolean(globalStrictDomainLock || account.strictDomainLock);
+}
+
+/**
+ * Checks whether the active hostname strictly matches an explicit domain on the account
+ * (if any explicit domains are configured) or a curated issuer alias / domain-like issuer.
+ * Never allows fuzzy SLD substring heuristics.
+ */
+export function matchesStrictDomain(
+  account: Pick<Account, 'issuer' | 'domains'>,
+  activeHostname: string | null,
+): boolean {
+  const host = extractHostname(activeHostname);
+  if (!host) return false;
+
+  const explicitDomains: string[] = [];
+  for (const raw of account.domains ?? []) {
+    const clean = extractHostname(raw);
+    if (clean) explicitDomains.push(clean);
+  }
+
+  const allowedDomains =
+    explicitDomains.length > 0 ? explicitDomains : getKnownDomainsForAccount(account);
+
+  return allowedDomains.some((d) => host === d || host.endsWith(`.${d}`));
+}
+
+/**
+ * Determines whether one-click Fill / Shift+Enter is permitted for this account on the active host.
+ */
+export function canAutofillAccountOnHost(
+  account: Pick<Account, 'issuer' | 'domains' | 'strictDomainLock'>,
+  activeHostname: string | null,
+  globalStrictDomainLock: boolean,
+): { allowed: boolean; locked: boolean; reason?: 'strict_domain_lock' } {
+  const locked = isStrictDomainLocked(account, globalStrictDomainLock);
+  if (!activeHostname) {
+    return { allowed: false, locked };
+  }
+  if (!locked) {
+    return { allowed: true, locked: false };
+  }
+  if (matchesStrictDomain(account, activeHostname)) {
+    return { allowed: true, locked: true };
+  }
+  return { allowed: false, locked: true, reason: 'strict_domain_lock' };
+}
+
+/**
  * Returns matching accounts for the active hostname, sorted by match strength then order.
  */
 export function getMatchingAccounts(accounts: Account[], activeHostname: string | null): Account[] {

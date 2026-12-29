@@ -131,6 +131,7 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
     ...(recoveryCodes.length > 0 ? { recoveryCodes } : {}),
     ...(notes ? { notes } : {}),
     ...(color ? { color } : {}),
+    ...(obj.strictDomainLock === true ? { strictDomainLock: true } : {}),
   };
 }
 

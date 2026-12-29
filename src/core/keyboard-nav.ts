@@ -1,4 +1,9 @@
-import { extractHostname, getMatchingAccounts } from './domain-match';
+import {
+  extractHostname,
+  getMatchingAccounts,
+  isStrictDomainLocked,
+  matchesStrictDomain,
+} from './domain-match';
 import type { Account } from './types';
 
 export interface PopupShortcutInput {
@@ -107,6 +112,7 @@ export type InstantAutofillDecision =
   | { status: 'locked' }
   | { status: 'unsupported_page' }
   | { status: 'no_match'; hostname: string }
+  | { status: 'blocked_domain_lock'; hostname: string }
   | { status: 'multiple_matches'; hostname: string; accounts: Account[] }
   | { status: 'ready'; hostname: string; account: Account };
 
@@ -120,6 +126,7 @@ export function resolveInstantAutofillAccount(options: {
   accounts: Account[];
   url?: string | null;
   fallbackUrl?: string | null;
+  strictDomainLock?: boolean;
 }): InstantAutofillDecision {
   if (options.locked) {
     return { status: 'locked' };
@@ -131,24 +138,45 @@ export function resolveInstantAutofillAccount(options: {
     return { status: 'unsupported_page' };
   }
 
+  const globalStrict = Boolean(options.strictDomainLock);
+  const evaluateHost = (host: string) => {
+    const rawMatches = getMatchingAccounts(options.accounts, host);
+    const allowed = rawMatches.filter(
+      (acc) => !isStrictDomainLocked(acc, globalStrict) || matchesStrictDomain(acc, host),
+    );
+    const blockedByStrict = rawMatches.length > 0 && allowed.length === 0;
+    return { allowed, blockedByStrict };
+  };
+
+  let primaryBlocked = false;
   if (primaryHost) {
-    const primaryMatches = getMatchingAccounts(options.accounts, primaryHost);
-    if (primaryMatches.length === 1) {
-      return { status: 'ready', hostname: primaryHost, account: primaryMatches[0] };
+    const primary = evaluateHost(primaryHost);
+    primaryBlocked = primary.blockedByStrict;
+    if (primary.allowed.length === 1) {
+      return { status: 'ready', hostname: primaryHost, account: primary.allowed[0] };
     }
-    if (primaryMatches.length > 1) {
-      return { status: 'multiple_matches', hostname: primaryHost, accounts: primaryMatches };
+    if (primary.allowed.length > 1) {
+      return { status: 'multiple_matches', hostname: primaryHost, accounts: primary.allowed };
     }
   }
 
+  let secondaryBlocked = false;
   if (secondaryHost && secondaryHost !== primaryHost) {
-    const secondaryMatches = getMatchingAccounts(options.accounts, secondaryHost);
-    if (secondaryMatches.length === 1) {
-      return { status: 'ready', hostname: secondaryHost, account: secondaryMatches[0] };
+    const secondary = evaluateHost(secondaryHost);
+    secondaryBlocked = secondary.blockedByStrict;
+    if (secondary.allowed.length === 1) {
+      return { status: 'ready', hostname: secondaryHost, account: secondary.allowed[0] };
     }
-    if (secondaryMatches.length > 1) {
-      return { status: 'multiple_matches', hostname: secondaryHost, accounts: secondaryMatches };
+    if (secondary.allowed.length > 1) {
+      return { status: 'multiple_matches', hostname: secondaryHost, accounts: secondary.allowed };
     }
+  }
+
+  if (primaryBlocked && primaryHost) {
+    return { status: 'blocked_domain_lock', hostname: primaryHost };
+  }
+  if (secondaryBlocked && secondaryHost) {
+    return { status: 'blocked_domain_lock', hostname: secondaryHost };
   }
 
   return { status: 'no_match', hostname: primaryHost ?? secondaryHost! };

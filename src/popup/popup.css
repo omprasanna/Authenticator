@@ -534,6 +534,49 @@ body.surface-sidepanel {
   color: var(--accent);
 }
 
+.autofill-btn:disabled,
+.autofill-btn.blocked {
+  opacity: 0.48;
+  cursor: not-allowed;
+  background: var(--bg-elevated);
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.autofill-btn:disabled:hover,
+.autofill-btn.blocked:hover {
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.edit-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  cursor: pointer;
+}
+
+.edit-check-row input[type='checkbox'] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.edit-check-row strong {
+  display: block;
+  font-size: 12px;
+}
+
+.edit-check-row small {
+  display: block;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
 /* Circular SVG Timer */
 .ring-wrap {
   position: relative;

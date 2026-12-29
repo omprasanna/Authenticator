@@ -237,6 +237,7 @@ describe('settings persistence', () => {
     expect(emptyDefaults.timeOffsetSeconds).toBe(0);
     expect(emptyDefaults.language).toBe('auto');
     expect(emptyDefaults.phishingGuardEnabled).toBe(true);
+    expect(emptyDefaults.strictDomainLock).toBe(false);
 
     local.store.set('authenticator_settings_v1', {
       theme: 'dark',
@@ -258,6 +259,7 @@ describe('settings persistence', () => {
       timeOffsetSeconds: 0,
       language: 'auto',
       phishingGuardEnabled: true,
+      strictDomainLock: false,
     });
   });
 
@@ -272,6 +274,7 @@ describe('settings persistence', () => {
       timeOffsetSeconds: 15,
       language: 'es',
       phishingGuardEnabled: false,
+      strictDomainLock: true,
     });
 
     expect(updated).toEqual({
@@ -286,6 +289,7 @@ describe('settings persistence', () => {
       timeOffsetSeconds: 15,
       language: 'es',
       phishingGuardEnabled: false,
+      strictDomainLock: true,
     });
 
     const updatedFixed = await saveSettings({ clipboardClearSeconds: 30, timeOffsetSeconds: 999 });
@@ -299,6 +303,7 @@ describe('settings persistence', () => {
     expect(reloaded.timeOffsetSeconds).toBe(300);
     expect(reloaded.language).toBe('es');
     expect(reloaded.phishingGuardEnabled).toBe(false);
+    expect(reloaded.strictDomainLock).toBe(true);
     expect(reloaded.theme).toBe('light');
     expect(reloaded.autoLockMinutes).toBe(5);
   });

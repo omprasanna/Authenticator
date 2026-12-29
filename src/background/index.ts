@@ -1,5 +1,9 @@
 import { computeClipboardClearDelaySeconds } from '../core/clipboard';
-import { extractHostname } from '../core/domain-match';
+import {
+  extractHostname,
+  isStrictDomainLocked,
+  matchesStrictDomain,
+} from '../core/domain-match';
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { resolveInstantAutofillAccount } from '../core/keyboard-nav';
 import { generateAccountCode } from '../core/otp';
@@ -507,6 +511,7 @@ async function runTabOtpAction(options: {
       accounts: state.accounts,
       url: isSubframeContext ? options.frameUrl : options.pageUrl,
       fallbackUrl: isSubframeContext ? options.pageUrl : options.frameUrl,
+      strictDomainLock: state.settings.strictDomainLock,
     });
 
     if (decision.status === 'unsupported_page') return;
@@ -551,6 +556,14 @@ async function runTabOtpAction(options: {
       );
       return;
     }
+    if (decision.status === 'blocked_domain_lock') {
+      await showPageToast(
+        options.tabId,
+        `Blocked by Strict Domain-Lock on ${decision.hostname}. Map this domain in Authenticator to allow ${options.mode === 'copy' ? 'copying' : 'autofill'}.`,
+        'warning',
+      );
+      return;
+    }
     if (decision.status === 'multiple_matches') {
       await showPageToast(
         options.tabId,
@@ -558,6 +571,22 @@ async function runTabOtpAction(options: {
         'warning',
       );
       return;
+    }
+
+    const accountStrictLocked = isStrictDomainLocked(
+      decision.account,
+      state.settings.strictDomainLock,
+    );
+    if (isSubframeContext && accountStrictLocked) {
+      const frameHost = extractHostname(options.frameUrl);
+      if (!frameHost || !matchesStrictDomain(decision.account, frameHost)) {
+        await showPageToast(
+          options.tabId,
+          `Blocked by Strict Domain-Lock on ${frameHost || 'this frame'}. Map this domain in Authenticator to allow ${options.mode === 'copy' ? 'copying' : 'autofill'}.`,
+          'warning',
+        );
+        return;
+      }
     }
 
     if (options.mode === 'fill') {
@@ -584,6 +613,9 @@ async function runTabOtpAction(options: {
     if (options.mode === 'fill') {
       const result = await autofillCodeInTab(options.tabId, code, {
         preferredFrameId: options.preferredFrameId,
+        allowHost: accountStrictLocked
+          ? (host) => matchesStrictDomain(decision.account, host)
+          : undefined,
       });
       if (state.encrypted && !state.locked) {
         await touchVaultActivity({ force: true });

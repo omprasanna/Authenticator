@@ -15,7 +15,10 @@ import { ext } from './browser';
 export async function autofillCodeInTab(
   tabId: number,
   code: string,
-  options?: { preferredFrameId?: number },
+  options?: {
+    preferredFrameId?: number;
+    allowHost?: (hostname: string) => boolean;
+  },
 ): Promise<{ filled: boolean; mode?: 'single' | 'split'; frameId?: number }> {
   if (typeof options?.preferredFrameId === 'number' && Number.isFinite(options.preferredFrameId)) {
     const preferredFrameId = options.preferredFrameId;
@@ -24,14 +27,25 @@ export async function autofillCodeInTab(
         target: { tabId, frameIds: [preferredFrameId] },
         files: ['content/autofill.js'],
       });
-      const fillRes = (await ext.tabs.sendMessage(
-        tabId,
-        { type: 'AUTH_AUTOFILL_CODE', code },
-        { frameId: preferredFrameId },
-      )) as OtpFillResult | undefined;
+      let canFillPreferred = true;
+      if (options.allowHost) {
+        const probe = (await ext.tabs.sendMessage(
+          tabId,
+          { type: 'AUTH_PROBE_OTP', codeLength: code.length },
+          { frameId: preferredFrameId },
+        )) as OtpProbeResult | undefined;
+        canFillPreferred = Boolean(probe?.hostname && options.allowHost(probe.hostname));
+      }
+      if (canFillPreferred) {
+        const fillRes = (await ext.tabs.sendMessage(
+          tabId,
+          { type: 'AUTH_AUTOFILL_CODE', code },
+          { frameId: preferredFrameId },
+        )) as OtpFillResult | undefined;
 
-      if (fillRes?.filled) {
-        return { filled: true, mode: fillRes.mode, frameId: preferredFrameId };
+        if (fillRes?.filled) {
+          return { filled: true, mode: fillRes.mode, frameId: preferredFrameId };
+        }
       }
     } catch {
       // Fall through to all-frames probe-and-fill below
@@ -71,6 +85,9 @@ export async function autofillCodeInTab(
       )) as OtpProbeResult | undefined;
 
       if (!probe || !probe.found) return null;
+      if (options?.allowHost && (!probe.hostname || !options.allowHost(probe.hostname))) {
+        return null;
+      }
       return { frameId, probe };
     }),
   );

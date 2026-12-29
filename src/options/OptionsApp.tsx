@@ -1428,7 +1428,7 @@ export function OptionsApp() {
                 </div>
 
                 <div className="card">
-                  <h2>Phishing &amp; Lookalike Domain Guard</h2>
+                  <h2>Domain Protection &amp; Anti-Phishing</h2>
                   <p className="card-desc">
                     Checks the active tab locally before copying or autofilling a code—zero background tab tracking and zero extra permissions.
                   </p>
@@ -1445,6 +1445,22 @@ export function OptionsApp() {
                       checked={settings.phishingGuardEnabled}
                       onChange={(e) =>
                         void handleUpdateSettings({ phishingGuardEnabled: e.target.checked })
+                      }
+                    />
+                  </div>
+                  <div className="toggle-row">
+                    <div>
+                      <label htmlFor="strict-domain-lock-toggle">Strict Domain-Lock Mode (Global)</label>
+                      <small>
+                        Block <code>Alt+Shift+A</code>, right-click Fill, and one-click Fill on unmatched or fuzzy-matched domains across all accounts. You can also lock individual accounts in Edit Account.
+                      </small>
+                    </div>
+                    <input
+                      id="strict-domain-lock-toggle"
+                      type="checkbox"
+                      checked={settings.strictDomainLock}
+                      onChange={(e) =>
+                        void handleUpdateSettings({ strictDomainLock: e.target.checked })
                       }
                     />
                   </div>
@@ -2392,7 +2408,20 @@ export function OptionsApp() {
                                   <td>{acc.label}</td>
                                   <td><span className="badge-pill">{acc.type.toUpperCase()}</span></td>
                                   <td>{acc.folder || '—'}</td>
-                                  <td>{acc.domains.join(', ') || 'Auto'}</td>
+                                  <td>
+                                    {acc.domains.join(', ') || 'Auto'}
+                                    {acc.strictDomainLock && (
+                                      <>
+                                        {' '}
+                                        <span
+                                          className="badge-pill"
+                                          title="Strict Domain-Lock enabled for this account"
+                                        >
+                                          Strict
+                                        </span>
+                                      </>
+                                    )}
+                                  </td>
                                   <td>
                                     {stats.total > 0 ? (
                                       <span
