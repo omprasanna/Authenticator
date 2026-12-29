@@ -1,0 +1,245 @@
+{
+  "extName": {
+    "message": "Authenticator"
+  },
+  "extDescription": {
+    "message": "Autenticador 2FA seguro com captura de QR na tela, envio de imagem QR, criptografia de cofre e preenchimento automático."
+  },
+  "actionTitle": {
+    "message": "Authenticator — Códigos 2FA"
+  },
+  "cmdScanQr": {
+    "message": "Ler código QR na página atual"
+  },
+  "cmdAutofillOtp": {
+    "message": "Preencher código 2FA no site atual"
+  },
+  "menuScanQrImage": {
+    "message": "Ler código QR com Authenticator"
+  },
+  "menuFillOtp": {
+    "message": "Preencher código 2FA"
+  },
+  "menuCopyOtp": {
+    "message": "Copiar código 2FA"
+  },
+  "scanBtn": {
+    "message": "Escanear"
+  },
+  "addAccountTitle": {
+    "message": "Adicionar conta (envio de QR, colar ou manual)"
+  },
+  "privacyModeOn": {
+    "message": "Desativar Modo de Privacidade (mostrar códigos)"
+  },
+  "privacyModeOff": {
+    "message": "Ativar Modo de Privacidade (ocultar códigos)"
+  },
+  "lockVault": {
+    "message": "Bloquear Cofre"
+  },
+  "openSidePanel": {
+    "message": "Abrir no Painel Lateral"
+  },
+  "openSettings": {
+    "message": "Abrir configurações"
+  },
+  "searchPlaceholder": {
+    "message": "Buscar contas ou domínios… (/)"
+  },
+  "compactViewOn": {
+    "message": "Alternar para Exibição Confortável"
+  },
+  "compactViewOff": {
+    "message": "Alternar para Exibição Compacta"
+  },
+  "allFilter": {
+    "message": "Todas ($1)"
+  },
+  "pinnedFilter": {
+    "message": "Fixadas"
+  },
+  "currentSite": {
+    "message": "Site Atual"
+  },
+  "otherAccounts": {
+    "message": "Outras Contas"
+  },
+  "emptyTitle": {
+    "message": "Nenhuma Conta 2FA Ainda"
+  },
+  "emptyDesc": {
+    "message": "Escaneie um QR code em qualquer página, envie ou cole uma imagem QR, ou insira a chave secreta manualmente."
+  },
+  "scanOnPage": {
+    "message": "Escanear QR na Página Atual"
+  },
+  "uploadOrManual": {
+    "message": "Enviar QR / Entrada Manual"
+  },
+  "restoreFromSync": {
+    "message": "Restaurar da Sincronização do Navegador"
+  },
+  "backupNow": {
+    "message": "Fazer backup"
+  },
+  "snoozeLater": {
+    "message": "Depois"
+  },
+  "encryptNudge": {
+    "message": "Proteja seus segredos 2FA com uma senha mestra"
+  },
+  "enableBtn": {
+    "message": "Ativar"
+  },
+  "noSearchMatch": {
+    "message": "Nenhuma conta corresponde a \"$1\"."
+  },
+  "fillBtn": {
+    "message": "Preencher"
+  },
+  "copiedLabel": {
+    "message": "Copiado"
+  },
+  "nextCodeLabel": {
+    "message": "Próximo $1"
+  },
+  "pinAccount": {
+    "message": "Fixar conta"
+  },
+  "unpinAccount": {
+    "message": "Desafixar conta"
+  },
+  "showQr": {
+    "message": "Mostrar código QR"
+  },
+  "editAccount": {
+    "message": "Editar conta"
+  },
+  "deleteAccount": {
+    "message": "Excluir conta"
+  },
+  "accountActions": {
+    "message": "Ações da conta"
+  },
+  "hideActions": {
+    "message": "Ocultar ações"
+  },
+  "vaultLockedTitle": {
+    "message": "Cofre Bloqueado"
+  },
+  "vaultLockedDesc": {
+    "message": "Digite sua senha mestra para descriptografar seus códigos 2FA."
+  },
+  "masterPassphrase": {
+    "message": "Senha Mestra"
+  },
+  "enterPassphrase": {
+    "message": "Digite a senha"
+  },
+  "decrypting": {
+    "message": "Descriptografando…"
+  },
+  "unlockVault": {
+    "message": "Desbloquear Cofre"
+  },
+  "footerAesSynced": {
+    "message": "🔒 AES-256 · Sincronizado"
+  },
+  "footerAesEncrypted": {
+    "message": "🔒 AES-256 Criptografado"
+  },
+  "footerLocalVault": {
+    "message": "Cofre Local"
+  },
+  "trashLabel": {
+    "message": "Lixeira ($1)"
+  },
+  "backupAndSettings": {
+    "message": "Backup e Configurações"
+  },
+  "clockOffsetBadge": {
+    "message": "Relógio $1"
+  },
+  "deleteModalTitle": {
+    "message": "Mover conta para a lixeira?"
+  },
+  "cancelBtn": {
+    "message": "Cancelar"
+  },
+  "moveToTrash": {
+    "message": "Mover para a Lixeira"
+  },
+  "optionsTitle": {
+    "message": "Authenticator — Cofre e Configurações"
+  },
+  "optionsSubtitle": {
+    "message": "Gerenciador 2FA 100% local e código aberto · Sem rastreamento em nuvem"
+  },
+  "badgeLocked": {
+    "message": "🔒 Criptografado (Bloqueado)"
+  },
+  "badgeUnlocked": {
+    "message": "🔓 Criptografado (Desbloqueado)"
+  },
+  "badgeLocal": {
+    "message": "Local Não Criptografado"
+  },
+  "navSecurity": {
+    "message": "Segurança e Bloqueio"
+  },
+  "navBackup": {
+    "message": "Backup e Migração"
+  },
+  "navAppearance": {
+    "message": "Aparência e UX"
+  },
+  "navAccounts": {
+    "message": "Contas ($1)"
+  },
+  "navHealth": {
+    "message": "Saúde do Cofre"
+  },
+  "navTrash": {
+    "message": "Lixeira"
+  },
+  "languageTitle": {
+    "message": "Idioma"
+  },
+  "languageDesc": {
+    "message": "Escolha o idioma de exibição dos menus, popup e configurações."
+  },
+  "languageAuto": {
+    "message": "Automático (Navegador)"
+  },
+  "appearanceTitle": {
+    "message": "Preferências de Aparência e Popup"
+  },
+  "appearanceDesc": {
+    "message": "Escolha a aparência e o comportamento do Authenticator no popup e nas configurações."
+  },
+  "themeSystem": {
+    "message": "Sistema"
+  },
+  "themeDark": {
+    "message": "Escuro"
+  },
+  "themeLight": {
+    "message": "Claro"
+  },
+  "showNextCodeLabel": {
+    "message": "Exibir prévia do próximo código"
+  },
+  "privacyModeLabel": {
+    "message": "Modo de Privacidade (ocultar códigos)"
+  },
+  "compactModeLabel": {
+    "message": "Visualização Compacta"
+  },
+  "cachedIconsLabel": {
+    "message": "Ícones de sites em cache ($1)"
+  },
+  "clearCacheBtn": {
+    "message": "Limpar Cache"
+  }
+}

@@ -46,7 +46,20 @@ export interface Account {
 
 export type ThemePreference = 'system' | 'dark' | 'light';
 
-export type SupportedLocale = 'en' | 'es' | 'fr' | 'de' | 'hi' | 'ja';
+export type SupportedLocale =
+  | 'en'
+  | 'es'
+  | 'fr'
+  | 'de'
+  | 'hi'
+  | 'ja'
+  | 'pt_BR'
+  | 'zh_CN'
+  | 'ko'
+  | 'tr'
+  | 'pl'
+  | 'id'
+  | 'ar';
 
 export type LanguagePreference = 'auto' | SupportedLocale;
 

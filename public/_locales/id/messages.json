@@ -1,0 +1,245 @@
+{
+  "extName": {
+    "message": "Authenticator"
+  },
+  "extDescription": {
+    "message": "Autentikator 2FA aman dengan tangkapan QR layar, unggah gambar QR, enkripsi brankas, dan isi otomatis sekali klik."
+  },
+  "actionTitle": {
+    "message": "Authenticator — Kode 2FA"
+  },
+  "cmdScanQr": {
+    "message": "Pindai kode QR pada halaman saat ini"
+  },
+  "cmdAutofillOtp": {
+    "message": "Isi otomatis kode 2FA untuk situs web saat ini"
+  },
+  "menuScanQrImage": {
+    "message": "Pindai kode QR dengan Authenticator"
+  },
+  "menuFillOtp": {
+    "message": "Isi kode 2FA"
+  },
+  "menuCopyOtp": {
+    "message": "Salin kode 2FA"
+  },
+  "scanBtn": {
+    "message": "Pindai"
+  },
+  "addAccountTitle": {
+    "message": "Tambah akun (unggah QR, tempel, atau manual)"
+  },
+  "privacyModeOn": {
+    "message": "Nonaktifkan Mode Privasi (tampilkan kode)"
+  },
+  "privacyModeOff": {
+    "message": "Aktifkan Mode Privasi (sembunyikan kode)"
+  },
+  "lockVault": {
+    "message": "Kunci Brankas"
+  },
+  "openSidePanel": {
+    "message": "Buka di Panel Samping"
+  },
+  "openSettings": {
+    "message": "Buka pengaturan"
+  },
+  "searchPlaceholder": {
+    "message": "Cari akun atau domain… (/)"
+  },
+  "compactViewOn": {
+    "message": "Beralih ke Tampilan Nyaman"
+  },
+  "compactViewOff": {
+    "message": "Beralih ke Tampilan Ringkas"
+  },
+  "allFilter": {
+    "message": "Semua ($1)"
+  },
+  "pinnedFilter": {
+    "message": "Disematkan"
+  },
+  "currentSite": {
+    "message": "Situs Saat Ini"
+  },
+  "otherAccounts": {
+    "message": "Akun Lainnya"
+  },
+  "emptyTitle": {
+    "message": "Belum Ada Akun 2FA"
+  },
+  "emptyDesc": {
+    "message": "Pindai kode QR langsung dari halaman web, unggah atau tempel gambar QR, atau masukkan kunci rahasia secara manual."
+  },
+  "scanOnPage": {
+    "message": "Pindai QR di Halaman Saat Ini"
+  },
+  "uploadOrManual": {
+    "message": "Unggah QR / Entri Manual"
+  },
+  "restoreFromSync": {
+    "message": "Pulihkan dari Sinkronisasi Browser"
+  },
+  "backupNow": {
+    "message": "Cadangkan"
+  },
+  "snoozeLater": {
+    "message": "Nanti"
+  },
+  "encryptNudge": {
+    "message": "Lindungi rahasia 2FA Anda dengan frasa sandi utama"
+  },
+  "enableBtn": {
+    "message": "Aktifkan"
+  },
+  "noSearchMatch": {
+    "message": "Tidak ada akun yang cocok dengan \"$1\"."
+  },
+  "fillBtn": {
+    "message": "Isi"
+  },
+  "copiedLabel": {
+    "message": "Disalin"
+  },
+  "nextCodeLabel": {
+    "message": "Berikutnya $1"
+  },
+  "pinAccount": {
+    "message": "Sematkan akun"
+  },
+  "unpinAccount": {
+    "message": "Lepas sematan akun"
+  },
+  "showQr": {
+    "message": "Tampilkan kode QR"
+  },
+  "editAccount": {
+    "message": "Edit akun"
+  },
+  "deleteAccount": {
+    "message": "Hapus akun"
+  },
+  "accountActions": {
+    "message": "Tindakan akun"
+  },
+  "hideActions": {
+    "message": "Sembunyikan tindakan"
+  },
+  "vaultLockedTitle": {
+    "message": "Brankas Terkunci"
+  },
+  "vaultLockedDesc": {
+    "message": "Masukkan frasa sandi utama Anda untuk mendekripsi kode 2FA Anda."
+  },
+  "masterPassphrase": {
+    "message": "Frasa Sandi Utama"
+  },
+  "enterPassphrase": {
+    "message": "Masukkan frasa sandi"
+  },
+  "decrypting": {
+    "message": "Mendekripsi…"
+  },
+  "unlockVault": {
+    "message": "Buka Kunci Brankas"
+  },
+  "footerAesSynced": {
+    "message": "🔒 AES-256 · Disinkronkan"
+  },
+  "footerAesEncrypted": {
+    "message": "🔒 AES-256 Terenkripsi"
+  },
+  "footerLocalVault": {
+    "message": "Brankas Lokal"
+  },
+  "trashLabel": {
+    "message": "Sampah ($1)"
+  },
+  "backupAndSettings": {
+    "message": "Cadangan & Pengaturan"
+  },
+  "clockOffsetBadge": {
+    "message": "Jam $1"
+  },
+  "deleteModalTitle": {
+    "message": "Pindahkan Akun ke Sampah?"
+  },
+  "cancelBtn": {
+    "message": "Batal"
+  },
+  "moveToTrash": {
+    "message": "Pindahkan ke Sampah"
+  },
+  "optionsTitle": {
+    "message": "Authenticator — Brankas & Pengaturan"
+  },
+  "optionsSubtitle": {
+    "message": "Pengelola 2FA 100% lokal & sumber terbuka · Tanpa pelacakan cloud"
+  },
+  "badgeLocked": {
+    "message": "🔒 Terenkripsi (Terkunci)"
+  },
+  "badgeUnlocked": {
+    "message": "🔓 Terenkripsi (Terbuka)"
+  },
+  "badgeLocal": {
+    "message": "Lokal Tidak Terenkripsi"
+  },
+  "navSecurity": {
+    "message": "Keamanan & Kunci"
+  },
+  "navBackup": {
+    "message": "Cadangan & Migrasi"
+  },
+  "navAppearance": {
+    "message": "Tampilan & Pengalaman"
+  },
+  "navAccounts": {
+    "message": "Akun ($1)"
+  },
+  "navHealth": {
+    "message": "Kesehatan Brankas"
+  },
+  "navTrash": {
+    "message": "Sampah"
+  },
+  "languageTitle": {
+    "message": "Bahasa"
+  },
+  "languageDesc": {
+    "message": "Pilih bahasa tampilan untuk menu, pop-up, dan pengaturan."
+  },
+  "languageAuto": {
+    "message": "Otomatis (Browser)"
+  },
+  "appearanceTitle": {
+    "message": "Preferensi Tampilan & Pop-up"
+  },
+  "appearanceDesc": {
+    "message": "Pilih tampilan dan perilaku Authenticator di seluruh pop-up dan pengaturan."
+  },
+  "themeSystem": {
+    "message": "Sistem"
+  },
+  "themeDark": {
+    "message": "Gelap"
+  },
+  "themeLight": {
+    "message": "Terang"
+  },
+  "showNextCodeLabel": {
+    "message": "Tampilkan Pratinjau Kode Berikutnya"
+  },
+  "privacyModeLabel": {
+    "message": "Mode Privasi (Sembunyikan Kode)"
+  },
+  "compactModeLabel": {
+    "message": "Tampilan Ringkas"
+  },
+  "cachedIconsLabel": {
+    "message": "Ikon Situs Tersimpan ($1)"
+  },
+  "clearCacheBtn": {
+    "message": "Hapus Cache"
+  }
+}

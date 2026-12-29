@@ -1179,3 +1179,29 @@ body.surface-sidepanel {
   cursor: pointer;
   flex-shrink: 0;
 }
+
+/* RTL specific overrides for popup */
+[dir="rtl"] .search-icon {
+  left: auto;
+  right: 9px;
+}
+
+[dir="rtl"] .search-input {
+  padding: 0 30px 0 10px;
+}
+
+[dir="rtl"] .row-bottom {
+  padding-left: 0;
+  padding-right: 36px;
+}
+
+[dir="rtl"] .shortcut-kbd {
+  left: auto;
+  right: 5px;
+}
+
+[dir="rtl"] .recovery-prune-row .recovery-hint {
+  margin-right: 0;
+  margin-left: auto;
+}
+

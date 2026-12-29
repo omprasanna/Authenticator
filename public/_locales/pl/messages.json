@@ -1,0 +1,245 @@
+{
+  "extName": {
+    "message": "Authenticator"
+  },
+  "extDescription": {
+    "message": "Bezpieczny program 2FA: skanowanie QR z ekranu, przesyłanie obrazu QR, szyfrowanie sejfu i autouzupełnianie jednym kliknięciem."
+  },
+  "actionTitle": {
+    "message": "Authenticator — Kody 2FA"
+  },
+  "cmdScanQr": {
+    "message": "Skanuj kod QR na bieżącej stronie"
+  },
+  "cmdAutofillOtp": {
+    "message": "Autouzupełnij kod 2FA dla bieżącej witryny"
+  },
+  "menuScanQrImage": {
+    "message": "Skanuj kod QR za pomocą Authenticator"
+  },
+  "menuFillOtp": {
+    "message": "Wypełnij kod 2FA"
+  },
+  "menuCopyOtp": {
+    "message": "Kopiuj kod 2FA"
+  },
+  "scanBtn": {
+    "message": "Skanuj"
+  },
+  "addAccountTitle": {
+    "message": "Dodaj konto (prześlij QR, wklej lub ręcznie)"
+  },
+  "privacyModeOn": {
+    "message": "Wyłącz tryb prywatności (pokaż kody)"
+  },
+  "privacyModeOff": {
+    "message": "Włącz tryb prywatności (ukryj kody)"
+  },
+  "lockVault": {
+    "message": "Zablokuj sejf"
+  },
+  "openSidePanel": {
+    "message": "Otwórz w panelu bocznym"
+  },
+  "openSettings": {
+    "message": "Otwórz ustawienia"
+  },
+  "searchPlaceholder": {
+    "message": "Szukaj kont lub domen… (/)"
+  },
+  "compactViewOn": {
+    "message": "Przełącz na widok wygodny"
+  },
+  "compactViewOff": {
+    "message": "Przełącz na widok zwarty"
+  },
+  "allFilter": {
+    "message": "Wszystkie ($1)"
+  },
+  "pinnedFilter": {
+    "message": "Przypięte"
+  },
+  "currentSite": {
+    "message": "Bieżąca witryna"
+  },
+  "otherAccounts": {
+    "message": "Inne konta"
+  },
+  "emptyTitle": {
+    "message": "Brak kont 2FA"
+  },
+  "emptyDesc": {
+    "message": "Zeskanuj kod QR bezpośrednio ze strony, prześlij obraz QR lub wprowadź klucz ręcznie."
+  },
+  "scanOnPage": {
+    "message": "Skanuj QR na bieżącej stronie"
+  },
+  "uploadOrManual": {
+    "message": "Prześlij QR / Wprowadź ręcznie"
+  },
+  "restoreFromSync": {
+    "message": "Przywróć z synchronizacji przeglądarki"
+  },
+  "backupNow": {
+    "message": "Utwórz kopię"
+  },
+  "snoozeLater": {
+    "message": "Później"
+  },
+  "encryptNudge": {
+    "message": "Chroń swoje klucze 2FA hasłem głównym"
+  },
+  "enableBtn": {
+    "message": "Włącz"
+  },
+  "noSearchMatch": {
+    "message": "Brak kont pasujących do \"$1\"."
+  },
+  "fillBtn": {
+    "message": "Wypełnij"
+  },
+  "copiedLabel": {
+    "message": "Skopiowano"
+  },
+  "nextCodeLabel": {
+    "message": "Następny $1"
+  },
+  "pinAccount": {
+    "message": "Przypnij konto"
+  },
+  "unpinAccount": {
+    "message": "Odepnij konto"
+  },
+  "showQr": {
+    "message": "Pokaż kod QR"
+  },
+  "editAccount": {
+    "message": "Edytuj konto"
+  },
+  "deleteAccount": {
+    "message": "Usuń konto"
+  },
+  "accountActions": {
+    "message": "Akcje konta"
+  },
+  "hideActions": {
+    "message": "Ukryj akcje"
+  },
+  "vaultLockedTitle": {
+    "message": "Sejf zablokowany"
+  },
+  "vaultLockedDesc": {
+    "message": "Wprowadź hasło główne, aby odszyfrować kody 2FA."
+  },
+  "masterPassphrase": {
+    "message": "Hasło główne"
+  },
+  "enterPassphrase": {
+    "message": "Wprowadź hasło"
+  },
+  "decrypting": {
+    "message": "Odszyfrowywanie…"
+  },
+  "unlockVault": {
+    "message": "Odblokuj sejf"
+  },
+  "footerAesSynced": {
+    "message": "🔒 AES-256 · Zsynchronizowano"
+  },
+  "footerAesEncrypted": {
+    "message": "🔒 Zaszyfrowano AES-256"
+  },
+  "footerLocalVault": {
+    "message": "Lokalny sejf"
+  },
+  "trashLabel": {
+    "message": "Kosz ($1)"
+  },
+  "backupAndSettings": {
+    "message": "Kopia i ustawienia"
+  },
+  "clockOffsetBadge": {
+    "message": "Zegar $1"
+  },
+  "deleteModalTitle": {
+    "message": "Przenieść konto do kosza?"
+  },
+  "cancelBtn": {
+    "message": "Anuluj"
+  },
+  "moveToTrash": {
+    "message": "Przenieś do kosza"
+  },
+  "optionsTitle": {
+    "message": "Authenticator — Sejf i ustawienia"
+  },
+  "optionsSubtitle": {
+    "message": "W 100% lokalny menedżer 2FA open-source · Bez śledzenia w chmurze"
+  },
+  "badgeLocked": {
+    "message": "🔒 Zaszyfrowany (zablokowany)"
+  },
+  "badgeUnlocked": {
+    "message": "🔓 Zaszyfrowany (odblokowany)"
+  },
+  "badgeLocal": {
+    "message": "Lokalny niezaszyfrowany"
+  },
+  "navSecurity": {
+    "message": "Bezpieczeństwo i blokada"
+  },
+  "navBackup": {
+    "message": "Kopia zapasowa i migracja"
+  },
+  "navAppearance": {
+    "message": "Wygląd i interfejs"
+  },
+  "navAccounts": {
+    "message": "Konta ($1)"
+  },
+  "navHealth": {
+    "message": "Kondycja sejfu"
+  },
+  "navTrash": {
+    "message": "Kosz"
+  },
+  "languageTitle": {
+    "message": "Język"
+  },
+  "languageDesc": {
+    "message": "Wybierz język menu, wyskakującego okna i ustawień."
+  },
+  "languageAuto": {
+    "message": "Automatyczny (przeglądarka)"
+  },
+  "appearanceTitle": {
+    "message": "Wygląd i preferencje okna"
+  },
+  "appearanceDesc": {
+    "message": "Dostosuj wygląd i zachowanie Authenticator w oknie oraz ustawieniach."
+  },
+  "themeSystem": {
+    "message": "Systemowy"
+  },
+  "themeDark": {
+    "message": "Ciemny"
+  },
+  "themeLight": {
+    "message": "Jasny"
+  },
+  "showNextCodeLabel": {
+    "message": "Pokaż podgląd następnego kodu"
+  },
+  "privacyModeLabel": {
+    "message": "Tryb prywatności (ukryj kody)"
+  },
+  "compactModeLabel": {
+    "message": "Widok zwarty"
+  },
+  "cachedIconsLabel": {
+    "message": "Ikony witryn w pamięci podręcznej ($1)"
+  },
+  "clearCacheBtn": {
+    "message": "Wyczyść pamięć podręczną"
+  }
+}

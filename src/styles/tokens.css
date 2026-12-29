@@ -385,3 +385,21 @@ dialog.auth-dialog::backdrop {
     background: var(--scrollbar-track);
   }
 }
+
+/* RTL (Right-to-Left) language support */
+[dir="rtl"] {
+  direction: rtl;
+  text-align: right;
+}
+
+[dir="rtl"] th,
+[dir="rtl"] td {
+  text-align: right;
+}
+
+[dir="rtl"] .form-input,
+[dir="rtl"] .form-select,
+[dir="rtl"] .form-textarea {
+  text-align: right;
+}
+

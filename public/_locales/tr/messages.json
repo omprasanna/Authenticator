@@ -1,0 +1,245 @@
+{
+  "extName": {
+    "message": "Authenticator"
+  },
+  "extDescription": {
+    "message": "Canlı ekran QR tarama, resim yükleme, kasa şifreleme ve tek tıkla otomatik doldurma sunan gizlilik odaklı 2FA doğrulayıcı."
+  },
+  "actionTitle": {
+    "message": "Authenticator — 2FA Kodları"
+  },
+  "cmdScanQr": {
+    "message": "Geçerli sayfadaki QR kodunu tara"
+  },
+  "cmdAutofillOtp": {
+    "message": "Mevcut web sitesi için 2FA kodunu otomatik doldur"
+  },
+  "menuScanQrImage": {
+    "message": "Authenticator ile QR kodunu tara"
+  },
+  "menuFillOtp": {
+    "message": "2FA kodunu doldur"
+  },
+  "menuCopyOtp": {
+    "message": "2FA kodunu kopyala"
+  },
+  "scanBtn": {
+    "message": "Tara"
+  },
+  "addAccountTitle": {
+    "message": "Hesap ekle (QR yükleme, yapıştırma veya manuel)"
+  },
+  "privacyModeOn": {
+    "message": "Gizlilik Modunu Kapat (kodları göster)"
+  },
+  "privacyModeOff": {
+    "message": "Gizlilik Modunu Aç (kodları gizle)"
+  },
+  "lockVault": {
+    "message": "Kasayı Kilitle"
+  },
+  "openSidePanel": {
+    "message": "Yan Panelde Aç"
+  },
+  "openSettings": {
+    "message": "Ayarları aç"
+  },
+  "searchPlaceholder": {
+    "message": "Hesap veya alan adı ara… (/)"
+  },
+  "compactViewOn": {
+    "message": "Rahat Görünüme Geç"
+  },
+  "compactViewOff": {
+    "message": "Kompakt Görünüme Geç"
+  },
+  "allFilter": {
+    "message": "Tümü ($1)"
+  },
+  "pinnedFilter": {
+    "message": "Sabitlenenler"
+  },
+  "currentSite": {
+    "message": "Mevcut Site"
+  },
+  "otherAccounts": {
+    "message": "Diğer Hesaplar"
+  },
+  "emptyTitle": {
+    "message": "Henüz 2FA Hesabı Yok"
+  },
+  "emptyDesc": {
+    "message": "Herhangi bir web sayfasından doğrudan QR kodu tarayın, QR resmi yükleyin veya gizli anahtarı manuel girin."
+  },
+  "scanOnPage": {
+    "message": "Geçerli Sayfada QR Tara"
+  },
+  "uploadOrManual": {
+    "message": "QR Yükle / Manuel Giriş"
+  },
+  "restoreFromSync": {
+    "message": "Tarayıcı Eşitlemesinden Geri Yükle"
+  },
+  "backupNow": {
+    "message": "Yedekle"
+  },
+  "snoozeLater": {
+    "message": "Daha Sonra"
+  },
+  "encryptNudge": {
+    "message": "2FA anahtarlarınızı bir ana parola ile koruyun"
+  },
+  "enableBtn": {
+    "message": "Etkinleştir"
+  },
+  "noSearchMatch": {
+    "message": "\"$1\" ile eşleşen hesap bulunamadı."
+  },
+  "fillBtn": {
+    "message": "Doldur"
+  },
+  "copiedLabel": {
+    "message": "Kopyalandı"
+  },
+  "nextCodeLabel": {
+    "message": "Sonraki $1"
+  },
+  "pinAccount": {
+    "message": "Hesabı sabitle"
+  },
+  "unpinAccount": {
+    "message": "Sabitlemeyi kaldır"
+  },
+  "showQr": {
+    "message": "QR kodunu göster"
+  },
+  "editAccount": {
+    "message": "Hesabı düzenle"
+  },
+  "deleteAccount": {
+    "message": "Hesabı sil"
+  },
+  "accountActions": {
+    "message": "Hesap işlemleri"
+  },
+  "hideActions": {
+    "message": "İşlemleri gizle"
+  },
+  "vaultLockedTitle": {
+    "message": "Kasa Kilitli"
+  },
+  "vaultLockedDesc": {
+    "message": "2FA kodlarınızın şifresini çözmek için ana parolanızı girin."
+  },
+  "masterPassphrase": {
+    "message": "Ana Parola"
+  },
+  "enterPassphrase": {
+    "message": "Parolayı girin"
+  },
+  "decrypting": {
+    "message": "Şifre çözülüyor…"
+  },
+  "unlockVault": {
+    "message": "Kasa Kilidini Aç"
+  },
+  "footerAesSynced": {
+    "message": "🔒 AES-256 · Eşitlendi"
+  },
+  "footerAesEncrypted": {
+    "message": "🔒 AES-256 Şifreli"
+  },
+  "footerLocalVault": {
+    "message": "Yerel Kasa"
+  },
+  "trashLabel": {
+    "message": "Çöp Kutusu ($1)"
+  },
+  "backupAndSettings": {
+    "message": "Yedekleme ve Ayarlar"
+  },
+  "clockOffsetBadge": {
+    "message": "Saat $1"
+  },
+  "deleteModalTitle": {
+    "message": "Hesap Çöp Kutusuna Taşınsın mı?"
+  },
+  "cancelBtn": {
+    "message": "İptal"
+  },
+  "moveToTrash": {
+    "message": "Çöp Kutusuna Taşı"
+  },
+  "optionsTitle": {
+    "message": "Authenticator — Kasa ve Ayarlar"
+  },
+  "optionsSubtitle": {
+    "message": "%100 yerel, açık kaynaklı 2FA yöneticisi · Sıfır bulut takibi"
+  },
+  "badgeLocked": {
+    "message": "🔒 Şifreli (Kilitli)"
+  },
+  "badgeUnlocked": {
+    "message": "🔓 Şifreli (Açık)"
+  },
+  "badgeLocal": {
+    "message": "Yerel Şifresiz"
+  },
+  "navSecurity": {
+    "message": "Güvenlik ve Kilit"
+  },
+  "navBackup": {
+    "message": "Yedekleme ve Taşıma"
+  },
+  "navAppearance": {
+    "message": "Görünüm ve Kullanım"
+  },
+  "navAccounts": {
+    "message": "Hesaplar ($1)"
+  },
+  "navHealth": {
+    "message": "Kasa Sağlığı"
+  },
+  "navTrash": {
+    "message": "Çöp Kutusu"
+  },
+  "languageTitle": {
+    "message": "Dil"
+  },
+  "languageDesc": {
+    "message": "Menüler, açılır pencere ve ayarlar için görüntüleme dilini seçin."
+  },
+  "languageAuto": {
+    "message": "Otomatik (Tarayıcı)"
+  },
+  "appearanceTitle": {
+    "message": "Görünüm ve Açılır Pencere Tercihleri"
+  },
+  "appearanceDesc": {
+    "message": "Authenticator'ın açılır pencerede ve ayarlarda nasıl görüneceğini belirleyin."
+  },
+  "themeSystem": {
+    "message": "Sistem"
+  },
+  "themeDark": {
+    "message": "Koyu"
+  },
+  "themeLight": {
+    "message": "Açık"
+  },
+  "showNextCodeLabel": {
+    "message": "Sonraki Kod Önizlemesini Göster"
+  },
+  "privacyModeLabel": {
+    "message": "Gizlilik Modu (Kodları Gizle)"
+  },
+  "compactModeLabel": {
+    "message": "Kompakt Görünüm"
+  },
+  "cachedIconsLabel": {
+    "message": "Önbelleğe Alınan Site Simgeleri ($1)"
+  },
+  "clearCacheBtn": {
+    "message": "Önbelleği Temizle"
+  }
+}
