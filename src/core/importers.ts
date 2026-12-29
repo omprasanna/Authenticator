@@ -139,6 +139,7 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
     ...(notes ? { notes } : {}),
     ...(color ? { color } : {}),
     ...(obj.strictDomainLock === true ? { strictDomainLock: true } : {}),
+    ...(typeof obj.autoSubmit === 'boolean' ? { autoSubmit: obj.autoSubmit } : {}),
     ...(lastUsedAt !== undefined ? { lastUsedAt } : {}),
   };
 }

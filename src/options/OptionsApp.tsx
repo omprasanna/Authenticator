@@ -1638,6 +1638,22 @@ export function OptionsApp() {
                       }
                     />
                   </div>
+                  <div className="toggle-row">
+                    <div>
+                      <label htmlFor="auto-submit-toggle">Auto-Submit After Autofill (Global)</label>
+                      <small>
+                        Automatically submit the 2FA form right after autofilling the code. Disabled automatically if a phishing or domain warning is detected.
+                      </small>
+                    </div>
+                    <input
+                      id="auto-submit-toggle"
+                      type="checkbox"
+                      checked={settings.autoSubmitAfterAutofill}
+                      onChange={(e) =>
+                        void handleUpdateSettings({ autoSubmitAfterAutofill: e.target.checked })
+                      }
+                    />
+                  </div>
                 </div>
 
                 <div className="card">

@@ -34,6 +34,7 @@ export function EditAccountModal({
   const [folder, setFolder] = useState('');
   const [domainsText, setDomainsText] = useState('');
   const [strictDomainLock, setStrictDomainLock] = useState(false);
+  const [autoSubmit, setAutoSubmit] = useState(false);
   const [notes, setNotes] = useState('');
   const [color, setColor] = useState('');
 
@@ -44,6 +45,7 @@ export function EditAccountModal({
       setFolder(account.folder);
       setDomainsText(account.domains.join(', '));
       setStrictDomainLock(Boolean(account.strictDomainLock));
+      setAutoSubmit(Boolean(account.autoSubmit));
       setNotes(account.notes ?? '');
       setColor(isValidHexColor(account.color) ? account.color.trim().toLowerCase() : '');
     }
@@ -66,6 +68,7 @@ export function EditAccountModal({
       folder: folder.trim(),
       domains: Array.from(new Set(domains)),
       strictDomainLock: strictDomainLock ? true : undefined,
+      autoSubmit: autoSubmit ? true : undefined,
       notes: notes.trim() || undefined,
       color: normalizedColor,
     });
@@ -156,6 +159,18 @@ export function EditAccountModal({
             <span>
               <strong>Strict Domain Lock</strong>
               <small>Block Fill and Alt+Shift+A on unmatched domains</small>
+            </span>
+          </label>
+          <label className="edit-check-row" htmlFor="edit-auto-submit">
+            <input
+              id="edit-auto-submit"
+              type="checkbox"
+              checked={autoSubmit}
+              onChange={(e) => setAutoSubmit(e.target.checked)}
+            />
+            <span>
+              <strong>Auto-Submit Form</strong>
+              <small>Automatically submit 2FA form after autofill for this account</small>
             </span>
           </label>
           <div className="field">

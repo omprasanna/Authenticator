@@ -38,6 +38,8 @@ export interface Account {
   strictDomainLock?: boolean;
   /** Timestamp (ms) when this account's code was last copied, autofilled, or incremented */
   lastUsedAt?: number;
+  /** Optional per-account override to auto-submit the 2FA form after autofill */
+  autoSubmit?: boolean;
 }
 
 export type ThemePreference = 'system' | 'dark' | 'light';
@@ -72,6 +74,8 @@ export interface Settings {
   strictDomainLock: boolean;
   /** Automatically copy or autofill next code when < 3s remain */
   smartExpiryRollover: boolean;
+  /** Automatically submit the 2FA form right after autofill */
+  autoSubmitAfterAutofill: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -88,6 +92,7 @@ export const DEFAULT_SETTINGS: Settings = {
   phishingGuardEnabled: true,
   strictDomainLock: false,
   smartExpiryRollover: false,
+  autoSubmitAfterAutofill: false,
 };
 
 export interface SyncEnvelopeMeta {

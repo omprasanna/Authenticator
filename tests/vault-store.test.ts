@@ -308,6 +308,7 @@ describe('settings persistence', () => {
       phishingGuardEnabled: true,
       strictDomainLock: false,
       smartExpiryRollover: false,
+      autoSubmitAfterAutofill: false,
     });
   });
 
@@ -339,6 +340,7 @@ describe('settings persistence', () => {
       phishingGuardEnabled: false,
       strictDomainLock: true,
       smartExpiryRollover: false,
+      autoSubmitAfterAutofill: false,
     });
 
     const updatedFixed = await saveSettings({ clipboardClearSeconds: 30, timeOffsetSeconds: 999 });

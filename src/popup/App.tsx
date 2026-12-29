@@ -18,6 +18,7 @@ import {
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { resolvePopupShortcut, stepSelectionIndex } from '../core/keyboard-nav';
 import { generateAccountCode, shouldRolloverCode, type GeneratedCodeInfo } from '../core/otp';
+import { shouldAutoSubmit } from '../core/autofill-engine';
 import { assessActivePageSecurity } from '../core/phishing-guard';
 import { formatTimeOffset } from '../core/vault-health';
 import { PASSKEY_UNLOCK_KEY } from '../core/passkey-unlock';
@@ -634,18 +635,32 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
     }
     try {
       const strictLocked = isStrictDomainLocked(account, settings.strictDomainLock);
+      const autofillAllowed = canAutofillAccountOnHost(
+        account,
+        activeHostname,
+        settings.strictDomainLock,
+      ).allowed;
+      const canAutoSubmit = shouldAutoSubmit({
+        account,
+        settings,
+        isPhishingWarning: !domainSecurity.safe,
+        isDomainBlocked: !autofillAllowed,
+      });
+
       const res = await autofillCodeInTab(activeTabId, code, {
         allowHost: strictLocked
           ? (host) => matchesStrictDomain(account, host)
           : undefined,
+        autoSubmit: canAutoSubmit,
       });
 
       if (res.filled) {
         await recordAccountUsage(account.id).catch(() => {});
+        const submitSuffix = res.submitted ? ' & submitted form' : '';
         flashStatus(
           isRollover
-            ? `Filled next ${account.issuer} code (expiring soon)`
-            : `Filled ${account.issuer} code`,
+            ? `Filled next ${account.issuer} code${submitSuffix} (expiring soon)`
+            : `Filled ${account.issuer} code${submitSuffix}`,
         );
         if (surface === 'popup') {
           setTimeout(() => window.close(), 450);

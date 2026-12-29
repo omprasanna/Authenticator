@@ -11,6 +11,7 @@ import { assessActivePageSecurity } from '../core/phishing-guard';
 import { decodeQrFromDataUrl, parseScannedQrPayload } from '../core/qr-decode';
 import { isSyncStorageKey } from '../core/sync-chunks';
 import type { Account, BgMessage, BgResponse, CaptureRect } from '../core/types';
+import { shouldAutoSubmit } from '../core/autofill-engine';
 import { autofillCodeInTab } from '../shared/autofill-client';
 import {
   ext,
@@ -613,11 +614,16 @@ async function runTabOtpAction(options: {
     );
 
     if (options.mode === 'fill') {
+      const canAutoSubmit = shouldAutoSubmit({
+        account: decision.account,
+        settings: state.settings,
+      });
       const result = await autofillCodeInTab(options.tabId, code, {
         preferredFrameId: options.preferredFrameId,
         allowHost: accountStrictLocked
           ? (host) => matchesStrictDomain(decision.account, host)
           : undefined,
+        autoSubmit: canAutoSubmit,
       });
       if (state.encrypted && !state.locked) {
         await touchVaultActivity({ force: true });
@@ -625,11 +631,12 @@ async function runTabOtpAction(options: {
 
       if (result.filled) {
         await recordAccountUsage(decision.account.id).catch(() => {});
+        const submitSuffix = result.submitted ? ' & submitted form' : '';
         await showPageToast(
           options.tabId,
           isRollover
-            ? `Filled next ${decision.account.issuer} code (expiring soon)`
-            : `Filled ${decision.account.issuer} code`,
+            ? `Filled next ${decision.account.issuer} code${submitSuffix} (expiring soon)`
+            : `Filled ${decision.account.issuer} code${submitSuffix}`,
           'success',
         );
       } else {
