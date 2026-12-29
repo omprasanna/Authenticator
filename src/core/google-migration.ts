@@ -187,10 +187,66 @@ function decodeOtpParameters(buf: Uint8Array): ParsedOtpAccount {
   };
 }
 
+export const DEFAULT_MIGRATION_BATCH_SIZE = 10;
+export const MAX_MIGRATION_BATCH_SIZE = 10;
+export const DEFAULT_MAX_MIGRATION_URI_LENGTH = 1800;
+
+export interface ParsedGoogleMigrationPayload {
+  accounts: ParsedOtpAccount[];
+  version: number;
+  batchSize: number;
+  batchIndex: number;
+  batchId: number;
+}
+
+export interface BuildGoogleMigrationUriOptions {
+  batchSize?: number;
+  batchIndex?: number;
+  batchId?: number;
+}
+
+export interface GoogleMigrationBatch<
+  T extends GoogleMigrationExportAccount = GoogleMigrationExportAccount,
+> {
+  uri: string;
+  accounts: T[];
+  batchIndex: number;
+  batchSize: number;
+  batchId: number;
+}
+
+function writeSignedVarintField(fieldNumber: number, value: number, out: number[]): void {
+  const truncated = Math.trunc(value);
+  if (truncated === 0) return;
+  if (truncated > 0) {
+    writeVarintField(fieldNumber, truncated, out);
+    return;
+  }
+  writeTag(fieldNumber, 0, out);
+  let unsigned = BigInt.asUintN(64, BigInt(truncated));
+  while (unsigned >= 0x80n) {
+    out.push(Number((unsigned & 0x7fn) | 0x80n));
+    unsigned >>= 7n;
+  }
+  out.push(Number(unsigned & 0x7fn));
+}
+
+function generateMigrationBatchId(): number {
+  const buf = new Uint32Array(1);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(buf);
+    const positive = buf[0] & 0x7fffffff;
+    return positive === 0 ? 1 : positive;
+  }
+  const fallback = Math.floor(Math.random() * 0x7fffffff);
+  return fallback === 0 ? 1 : fallback;
+}
+
 /**
- * Decodes a Google Authenticator `otpauth-migration://offline?data=...` URI into accounts.
+ * Decodes a Google Authenticator `otpauth-migration://offline?data=...` URI including
+ * batch metadata (`version`, `batchSize`, `batchIndex`, signed `batchId`).
  */
-export function parseGoogleMigrationUri(rawUri: string): ParsedOtpAccount[] {
+export function parseGoogleMigrationPayload(rawUri: string): ParsedGoogleMigrationPayload {
   let url: URL;
   try {
     url = new URL(rawUri.trim());
@@ -211,6 +267,10 @@ export function parseGoogleMigrationUri(rawUri: string): ParsedOtpAccount[] {
 
   const bytes = base64ToBytes(dataParam);
   const accounts: ParsedOtpAccount[] = [];
+  let version = 1;
+  let batchSize = 1;
+  let batchIndex = 0;
+  let batchId = 0;
   let pos = 0;
 
   while (pos < bytes.length) {
@@ -224,6 +284,16 @@ export function parseGoogleMigrationUri(rawUri: string): ParsedOtpAccount[] {
       const entryBuf = bytes.slice(next, next + len);
       pos = next + len;
       accounts.push(decodeOtpParameters(entryBuf));
+    } else if (fieldNumber === 2 && wireType === 0) {
+      [version, pos] = readVarint(bytes, pos);
+    } else if (fieldNumber === 3 && wireType === 0) {
+      [batchSize, pos] = readVarint(bytes, pos);
+    } else if (fieldNumber === 4 && wireType === 0) {
+      [batchIndex, pos] = readVarint(bytes, pos);
+    } else if (fieldNumber === 5 && wireType === 0) {
+      const [big, next] = readVarintBigInt(bytes, pos);
+      batchId = Number(BigInt.asIntN(32, big));
+      pos = next;
     } else {
       pos = skipField(bytes, pos, wireType);
     }
@@ -232,7 +302,20 @@ export function parseGoogleMigrationUri(rawUri: string): ParsedOtpAccount[] {
   if (accounts.length === 0) {
     throw new Error('No accounts found in migration payload');
   }
-  return accounts;
+  return {
+    accounts,
+    version,
+    batchSize: batchSize > 0 ? batchSize : 1,
+    batchIndex,
+    batchId,
+  };
+}
+
+/**
+ * Decodes a Google Authenticator `otpauth-migration://offline?data=...` URI into accounts.
+ */
+export function parseGoogleMigrationUri(rawUri: string): ParsedOtpAccount[] {
+  return parseGoogleMigrationPayload(rawUri).accounts;
 }
 
 export type GoogleMigrationExportAccount = Pick<
@@ -297,9 +380,22 @@ export function partitionGoogleMigrationAccounts<T extends GoogleMigrationExport
  */
 export function buildGoogleMigrationUri(
   accounts: GoogleMigrationExportAccount[],
+  options?: BuildGoogleMigrationUriOptions,
 ): string {
   if (accounts.length === 0) {
     throw new Error('At least one account is required to build a migration URI');
+  }
+
+  const batchSize = options?.batchSize ?? 1;
+  const batchIndex = options?.batchIndex ?? 0;
+  const rawBatchId = options?.batchId ?? 0;
+  const batchId = Number.isFinite(rawBatchId) ? Math.trunc(rawBatchId) | 0 : 0;
+
+  if (!Number.isInteger(batchSize) || batchSize < 1) {
+    throw new Error('batchSize must be a positive integer');
+  }
+  if (!Number.isInteger(batchIndex) || batchIndex < 0 || batchIndex >= batchSize) {
+    throw new Error('batchIndex must be an integer between 0 and batchSize - 1');
   }
 
   const { incompatible } = partitionGoogleMigrationAccounts(accounts);
@@ -342,10 +438,84 @@ export function buildGoogleMigrationUri(
     writeBytesField(1, new Uint8Array(entry), payloadBytes);
   }
 
-  // version = 1, batch_size = 1, batch_index = 0
   writeVarintField(2, 1, payloadBytes);
-  writeVarintField(3, 1, payloadBytes);
+  writeVarintField(3, batchSize, payloadBytes);
+  writeVarintField(4, batchIndex, payloadBytes);
+  if (batchId !== 0) {
+    writeSignedVarintField(5, batchId, payloadBytes);
+  }
 
   const b64 = bytesToBase64(new Uint8Array(payloadBytes));
   return `otpauth-migration://offline?data=${encodeURIComponent(b64)}`;
+}
+
+/**
+ * Splits compatible accounts into sequential `otpauth-migration://` QR batches
+ * sharing a single `batchId` so mobile authenticators can import large vaults.
+ */
+export function buildGoogleMigrationBatches<T extends GoogleMigrationExportAccount>(
+  accounts: T[],
+  options?: { maxPerBatch?: number; batchId?: number; maxUriLength?: number },
+): { batches: GoogleMigrationBatch<T>[]; incompatible: IncompatibleMigrationEntry<T>[] } {
+  const { compatible, incompatible } = partitionGoogleMigrationAccounts(accounts);
+  if (compatible.length === 0) {
+    return { batches: [], incompatible };
+  }
+
+  const rawMax = options?.maxPerBatch ?? DEFAULT_MIGRATION_BATCH_SIZE;
+  const perBatch = Number.isFinite(rawMax)
+    ? Math.max(1, Math.min(MAX_MIGRATION_BATCH_SIZE, Math.trunc(rawMax)))
+    : DEFAULT_MIGRATION_BATCH_SIZE;
+
+  const normalizedBatchId =
+    typeof options?.batchId === 'number' && Number.isFinite(options.batchId)
+      ? Math.trunc(options.batchId) | 0
+      : 0;
+  const batchId = normalizedBatchId !== 0 ? normalizedBatchId : generateMigrationBatchId();
+
+  const rawMaxUriLen = options?.maxUriLength ?? DEFAULT_MAX_MIGRATION_URI_LENGTH;
+  const maxUriLength =
+    Number.isFinite(rawMaxUriLen) && rawMaxUriLen > 0
+      ? Math.trunc(rawMaxUriLen)
+      : DEFAULT_MAX_MIGRATION_URI_LENGTH;
+
+  const chunks: T[][] = [];
+  let current: T[] = [];
+  for (const acc of compatible) {
+    if (current.length === 0) {
+      current.push(acc);
+      continue;
+    }
+    if (current.length >= perBatch) {
+      chunks.push(current);
+      current = [acc];
+      continue;
+    }
+    const candidate = [...current, acc];
+    const probeUri = buildGoogleMigrationUri(candidate, {
+      batchSize: compatible.length,
+      batchIndex: chunks.length,
+      batchId,
+    });
+    if (probeUri.length > maxUriLength) {
+      chunks.push(current);
+      current = [acc];
+    } else {
+      current = candidate;
+    }
+  }
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+
+  const batchSize = chunks.length;
+  const batches: GoogleMigrationBatch<T>[] = chunks.map((chunk, batchIndex) => ({
+    uri: buildGoogleMigrationUri(chunk, { batchSize, batchIndex, batchId }),
+    accounts: chunk,
+    batchIndex,
+    batchSize,
+    batchId,
+  }));
+
+  return { batches, incompatible };
 }

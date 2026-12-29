@@ -1402,6 +1402,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
             await touchVaultActivity({ force: true });
           }
         }}
+        onOpenMultiTransfer={accounts.length > 1 ? () => void openBackupPage() : undefined}
       />
 
       <EditAccountModal

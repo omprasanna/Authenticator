@@ -1,4 +1,3 @@
-import QRCode from 'qrcode';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   DEFAULT_BACKUP_META,
@@ -26,10 +25,6 @@ import {
   resolveFaviconForAccount,
   type FaviconCacheMap,
 } from '../core/favicon-cache';
-import {
-  buildGoogleMigrationUri,
-  partitionGoogleMigrationAccounts,
-} from '../core/google-migration';
 import {
   createAccountFromParsed,
   exportPlaintextUris,
@@ -88,6 +83,7 @@ import {
   UploadIcon,
 } from '../shared/Icons';
 import { EmergencySheetView } from './EmergencySheetView';
+import { MobileTransferModal } from './MobileTransferModal';
 import { applyTheme } from '../shared/theme';
 import { useAutoLockActivity } from '../shared/useAutoLockActivity';
 import {
@@ -165,6 +161,11 @@ export function OptionsApp() {
   const [confirmPullOverwrite, setConfirmPullOverwrite] = useState(false);
   const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const [showEmergencySheet, setShowEmergencySheet] = useState(false);
+  const [transferModal, setTransferModal] = useState<{
+    accounts: Account[];
+    scopeLabel?: string;
+    initialMode: 'batched' | 'single';
+  } | null>(null);
   const [exportMode, setExportMode] = useState<'all' | 'folder' | 'selected'>('all');
   const [exportFolder, setExportFolder] = useState('');
   const [selectedExportIds, setSelectedExportIds] = useState<Set<string>>(() => new Set());
@@ -211,7 +212,6 @@ export function OptionsApp() {
   const [importText, setImportText] = useState('');
   const [importPass, setImportPass] = useState('');
   const [needsImportPass, setNeedsImportPass] = useState(false);
-  const [migrationQrUrl, setMigrationQrUrl] = useState<string>('');
 
   // Wipe confirmation
   const [wipeConfirm, setWipeConfirm] = useState('');
@@ -368,6 +368,7 @@ export function OptionsApp() {
       setShowEmergencySheet(false);
     }
     if (locked) {
+      setTransferModal(null);
       setExportMode('all');
       setExportFolder('');
       setSelectedExportIds(new Set());
@@ -625,57 +626,6 @@ export function OptionsApp() {
     });
   }
 
-  async function handleGenerateMigrationQr(): Promise<void> {
-    setNotice(null);
-    if (exportAccounts.length === 0) {
-      setNotice({ type: 'warning', text: 'No accounts selected to export.' });
-      return;
-    }
-
-    const { compatible, incompatible } = partitionGoogleMigrationAccounts(exportAccounts);
-    if (compatible.length === 0) {
-      setMigrationQrUrl('');
-      const summary = incompatible
-        .map(({ account, reasons }) => `${account.issuer} (${reasons.join(', ')})`)
-        .join('; ');
-      setNotice({
-        type: 'warning',
-        text: `None of your accounts can be exported via Google Authenticator Migration QR: ${summary}. Use Encrypted Backup (.authbackup.json) or Plaintext otpauth:// export instead.`,
-      });
-      return;
-    }
-
-    const batch = compatible.slice(0, 10);
-    const uri = buildGoogleMigrationUri(batch);
-    const dataUrl = await QRCode.toDataURL(uri, {
-      width: 280,
-      margin: 2,
-      color: { dark: '#0f172a', light: '#ffffff' },
-    });
-    if (encrypted && !locked) {
-      await touchVaultActivity({ force: true });
-    }
-    setMigrationQrUrl(dataUrl);
-
-    const warnings: string[] = [];
-    if (incompatible.length > 0) {
-      const skipped = incompatible
-        .map(({ account, reasons }) => `${account.issuer} (${reasons.join(', ')})`)
-        .join('; ');
-      warnings.push(
-        `Skipped ${incompatible.length} incompatible account(s): ${skipped}. Use Encrypted Backup (.authbackup.json) or Plaintext otpauth:// export to preserve custom settings.`,
-      );
-    }
-    if (compatible.length > 10) {
-      warnings.push(
-        `Showing first 10 of ${compatible.length} compatible accounts to keep the QR code scannable. Use Encrypted Backup for full vaults.`,
-      );
-    }
-    if (warnings.length > 0) {
-      setNotice({ type: 'warning', text: warnings.join(' ') });
-    }
-  }
-
   async function runTextImport(content: string, password?: string): Promise<void> {
     setNotice(null);
     try {
@@ -872,7 +822,6 @@ export function OptionsApp() {
   function handleBulkExportSelected(): void {
     if (cleanBulkIds.size === 0) return;
     const count = cleanBulkIds.size;
-    setMigrationQrUrl('');
     setExportMode('selected');
     setSelectedExportIds(new Set(cleanBulkIds));
     setExportPickerFilter('');
@@ -1049,6 +998,7 @@ export function OptionsApp() {
     setPasskeyConfig(null);
     setPasskeyLabel('');
     setShowEmergencySheet(false);
+    setTransferModal(null);
     setExportMode('all');
     setExportFolder('');
     setSelectedExportIds(new Set());
@@ -1107,6 +1057,7 @@ export function OptionsApp() {
                 await sendRuntimeMessage({ type: 'LOCK_VAULT' });
                 setLocked(true);
                 setShowEmergencySheet(false);
+                setTransferModal(null);
                 setExportMode('all');
                 setExportFolder('');
                 setSelectedExportIds(new Set());
@@ -1608,7 +1559,6 @@ export function OptionsApp() {
                         }
                         onChange={(e) => {
                           const val = e.target.value;
-                          setMigrationQrUrl('');
                           if (val === 'ALL') {
                             setExportMode('all');
                           } else if (val === 'SELECTED') {
@@ -1670,7 +1620,6 @@ export function OptionsApp() {
                             style={{ padding: '4px 9px', fontSize: 11.5 }}
                             disabled={isFiltered && filteredPickerAccounts.length === 0}
                             onClick={() => {
-                              setMigrationQrUrl('');
                               if (isFiltered) {
                                 setSelectedExportIds(
                                   (prev) =>
@@ -1691,7 +1640,6 @@ export function OptionsApp() {
                             className="btn"
                             style={{ padding: '4px 9px', fontSize: 11.5 }}
                             onClick={() => {
-                              setMigrationQrUrl('');
                               setSelectedExportIds(new Set());
                             }}
                           >
@@ -1709,7 +1657,6 @@ export function OptionsApp() {
                                 type="checkbox"
                                 checked={cleanSelectedIds.has(acc.id)}
                                 onChange={(e) => {
-                                  setMigrationQrUrl('');
                                   setSelectedExportIds((prev) => {
                                     const next = new Set(prev);
                                     if (e.target.checked) {
@@ -1762,9 +1709,18 @@ export function OptionsApp() {
                       type="button"
                       className="btn"
                       disabled={exportAccounts.length === 0}
-                      onClick={() => void handleGenerateMigrationQr()}
+                      onClick={() =>
+                        setTransferModal({
+                          accounts: exportAccounts,
+                          scopeLabel: exportScopeLabel ?? undefined,
+                          initialMode: exportAccounts.length === 1 ? 'single' : 'batched',
+                        })
+                      }
                     >
-                      <QrIcon size={14} /> Show Google Authenticator Migration QR
+                      <QrIcon size={14} />{' '}
+                      {isFullExport || exportAccounts.length === 0
+                        ? 'Mobile Transfer QR'
+                        : `Mobile Transfer QR (${exportAccounts.length})`}
                     </button>
                     <button
                       type="button"
@@ -1783,22 +1739,6 @@ export function OptionsApp() {
                       <PrinterIcon size={14} /> Printable Emergency Sheet
                     </button>
                   </div>
-
-                  {migrationQrUrl && (
-                    <div className="migration-qr-wrap">
-                      <img src={migrationQrUrl} alt="Google Authenticator Migration QR" />
-                      <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        Scan in Google Authenticator → Transfer accounts → Import accounts
-                      </span>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => setMigrationQrUrl('')}
-                      >
-                        Hide QR
-                      </button>
-                    </div>
-                  )}
 
                   <div className="toggle-row" style={{ marginTop: 16 }}>
                     <div>
@@ -2275,6 +2215,20 @@ export function OptionsApp() {
                               >
                                 Export Selected
                               </button>
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: '4px 9px', fontSize: 12 }}
+                                onClick={() =>
+                                  setTransferModal({
+                                    accounts: accounts.filter((a) => cleanBulkIds.has(a.id)),
+                                    scopeLabel: `${cleanBulkIds.size} selected`,
+                                    initialMode: cleanBulkIds.size === 1 ? 'single' : 'batched',
+                                  })
+                                }
+                              >
+                                <QrIcon size={13} /> Transfer QR
+                              </button>
                               {confirmBulkDelete ? (
                                 <>
                                   <button
@@ -2469,15 +2423,31 @@ export function OptionsApp() {
                                     )}
                                   </td>
                                   <td>
-                                    <button
-                                      type="button"
-                                      className="btn-icon"
-                                      title="Delete account"
-                                      aria-label={`Delete ${acc.issuer}`}
-                                      onClick={() => void handleDeleteAccount(acc.id)}
-                                    >
-                                      <TrashIcon size={14} />
-                                    </button>
+                                    <div className="trash-actions">
+                                      <button
+                                        type="button"
+                                        className="btn-icon"
+                                        title={`Show QR for ${acc.issuer}`}
+                                        aria-label={`Show QR for ${acc.issuer}`}
+                                        onClick={() =>
+                                          setTransferModal({
+                                            accounts: [acc],
+                                            initialMode: 'single',
+                                          })
+                                        }
+                                      >
+                                        <QrIcon size={14} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn-icon"
+                                        title="Delete account"
+                                        aria-label={`Delete ${acc.issuer}`}
+                                        onClick={() => void handleDeleteAccount(acc.id)}
+                                      >
+                                        <TrashIcon size={14} />
+                                      </button>
+                                    </div>
                                   </td>
                                 </tr>
                               );
@@ -3054,6 +3024,22 @@ export function OptionsApp() {
             )}
           </div>
         </div>
+      )}
+
+      {!locked && !showEmergencySheet && (
+        <MobileTransferModal
+          open={Boolean(transferModal)}
+          accounts={transferModal?.accounts ?? []}
+          scopeLabel={transferModal?.scopeLabel}
+          initialMode={transferModal?.initialMode}
+          clipboardClearSeconds={settings.clipboardClearSeconds}
+          onClose={() => setTransferModal(null)}
+          onTouchActivity={async () => {
+            if (encrypted && !locked) {
+              await touchVaultActivity({ force: true });
+            }
+          }}
+        />
       )}
     </div>
   );

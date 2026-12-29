@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { buildOtpAuthUri } from '../../core/otpauth';
 import type { Account } from '../../core/types';
 import { scheduleClipboardAutoClear } from '../../shared/clipboard';
@@ -11,6 +11,13 @@ interface ShowQrModalProps {
   clipboardClearSeconds?: number;
   onClose: () => void;
   onTouchActivity?: () => Promise<void>;
+  onOpenMultiTransfer?: () => void;
+}
+
+function formatOtpParamBadge(account: Account): string {
+  if (account.type === 'steam') return 'STEAM · 5 chars';
+  if (account.type === 'hotp') return `HOTP · Counter ${account.counter}`;
+  return `TOTP · ${account.digits} digits · ${account.period}s`;
 }
 
 export function ShowQrModal({
@@ -18,13 +25,28 @@ export function ShowQrModal({
   clipboardClearSeconds = 0,
   onClose,
   onTouchActivity,
+  onOpenMultiTransfer,
 }: ShowQrModalProps) {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedUri, setCopiedUri] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
 
   const uri = account ? buildOtpAuthUri(account) : '';
 
   useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopiedUri(false);
     if (!account || !uri) {
       setQrDataUrl('');
       return;
@@ -49,11 +71,25 @@ export function ShowQrModal({
 
   async function copyUri(): Promise<void> {
     if (!uri) return;
-    await navigator.clipboard.writeText(uri);
-    void scheduleClipboardAutoClear(clipboardClearSeconds);
-    await onTouchActivity?.();
-    setCopiedUri(true);
-    setTimeout(() => setCopiedUri(false), 1800);
+    try {
+      await navigator.clipboard.writeText(uri);
+      void scheduleClipboardAutoClear(clipboardClearSeconds);
+      await onTouchActivity?.();
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      setCopiedUri(true);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedUri(false);
+      }, 1800);
+    } catch {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+      setCopiedUri(false);
+    }
   }
 
   return (
@@ -70,6 +106,8 @@ export function ShowQrModal({
             <strong>{account.label}</strong>.
           </div>
 
+          <span className="badge-pill">{formatOtpParamBadge(account)}</span>
+
           {qrDataUrl && (
             <div className="qr-frame">
               <img src={qrDataUrl} alt={`QR code for ${account.issuer}`} />
@@ -85,6 +123,20 @@ export function ShowQrModal({
             {copiedUri ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
             {copiedUri ? 'Copied otpauth:// URI' : 'Copy otpauth:// URI'}
           </button>
+
+          {onOpenMultiTransfer && (
+            <button
+              type="button"
+              className="btn"
+              style={{ width: '100%' }}
+              onClick={() => {
+                onClose();
+                onOpenMultiTransfer();
+              }}
+            >
+              Transfer multiple accounts (QR)…
+            </button>
+          )}
         </div>
       )}
     </ModalDialog>
