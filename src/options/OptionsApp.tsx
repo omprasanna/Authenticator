@@ -31,6 +31,12 @@ import {
   mergeImportedAccounts,
   parseImportText,
 } from '../core/importers';
+import {
+  export2FasJson,
+  exportAegisJson,
+  exportBitwardenJson,
+  exportKeepassxcCsv,
+} from '../core/exporters';
 import { decodeQrFromBlob, parseScannedQrPayload } from '../core/qr-decode';
 import {
   PASSKEY_UNLOCK_KEY,
@@ -623,6 +629,94 @@ export function OptionsApp() {
     setNotice({
       type: 'warning',
       text: `Exported ${exportAccounts.length} unencrypted otpauth:// URI(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''}. Store this file securely and delete it when done.`,
+    });
+  }
+
+  async function handleExportAegis(): Promise<void> {
+    if (exportAccounts.length === 0) {
+      setNotice({ type: 'warning', text: 'Select at least one account to export.' });
+      return;
+    }
+    const content = exportAegisJson(exportAccounts);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(
+      buildExportFilename('aegis-backup', 'json', exportScope, stamp),
+      content,
+      'application/json',
+    );
+    if (isFullExport) {
+      const meta = await recordVaultBackup();
+      setBackupMeta(meta);
+    }
+    setNotice({
+      type: 'warning',
+      text: `Exported ${exportAccounts.length} account(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''} to Aegis JSON. Store this file securely and delete it when done.`,
+    });
+  }
+
+  async function handleExport2Fas(): Promise<void> {
+    if (exportAccounts.length === 0) {
+      setNotice({ type: 'warning', text: 'Select at least one account to export.' });
+      return;
+    }
+    const content = export2FasJson(exportAccounts);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(
+      buildExportFilename('2fas-backup', '2fas', exportScope, stamp),
+      content,
+      'application/json',
+    );
+    if (isFullExport) {
+      const meta = await recordVaultBackup();
+      setBackupMeta(meta);
+    }
+    setNotice({
+      type: 'warning',
+      text: `Exported ${exportAccounts.length} account(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''} to 2FAS format. Store this file securely and delete it when done.`,
+    });
+  }
+
+  async function handleExportBitwarden(): Promise<void> {
+    if (exportAccounts.length === 0) {
+      setNotice({ type: 'warning', text: 'Select at least one account to export.' });
+      return;
+    }
+    const content = exportBitwardenJson(exportAccounts);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(
+      buildExportFilename('bitwarden-export', 'json', exportScope, stamp),
+      content,
+      'application/json',
+    );
+    if (isFullExport) {
+      const meta = await recordVaultBackup();
+      setBackupMeta(meta);
+    }
+    setNotice({
+      type: 'warning',
+      text: `Exported ${exportAccounts.length} account(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''} to Bitwarden JSON. Store this file securely and delete it when done.`,
+    });
+  }
+
+  async function handleExportKeepassxc(): Promise<void> {
+    if (exportAccounts.length === 0) {
+      setNotice({ type: 'warning', text: 'Select at least one account to export.' });
+      return;
+    }
+    const content = exportKeepassxcCsv(exportAccounts);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(
+      buildExportFilename('keepassxc-export', 'csv', exportScope, stamp),
+      content,
+      'text/csv',
+    );
+    if (isFullExport) {
+      const meta = await recordVaultBackup();
+      setBackupMeta(meta);
+    }
+    setNotice({
+      type: 'warning',
+      text: `Exported ${exportAccounts.length} account(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''} to KeePassXC CSV. Store this file securely and delete it when done.`,
     });
   }
 
@@ -1738,6 +1832,50 @@ export function OptionsApp() {
                     >
                       <PrinterIcon size={14} /> Printable Emergency Sheet
                     </button>
+                  </div>
+
+                  <div style={{ marginTop: 14 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 650, marginBottom: 8, color: 'var(--text-secondary)' }}>
+                      Universal Formats (Zero Vendor Lock-In)
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={exportAccounts.length === 0}
+                        onClick={() => void handleExportAegis()}
+                        title="Export Aegis Authenticator JSON format"
+                      >
+                        Aegis JSON
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={exportAccounts.length === 0}
+                        onClick={() => void handleExport2Fas()}
+                        title="Export 2FAS Authenticator format (.2fas)"
+                      >
+                        2FAS (.2fas)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={exportAccounts.length === 0}
+                        onClick={() => void handleExportBitwarden()}
+                        title="Export Bitwarden Vault JSON format"
+                      >
+                        Bitwarden JSON
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={exportAccounts.length === 0}
+                        onClick={() => void handleExportKeepassxc()}
+                        title="Export KeePassXC compatible CSV format"
+                      >
+                        KeePassXC CSV
+                      </button>
+                    </div>
                   </div>
 
                   <div className="toggle-row" style={{ marginTop: 16 }}>

@@ -325,8 +325,20 @@ function extractDomainsFromUrls(urls: string[]): string[] {
 }
 
 function parseAegisJson(json: Record<string, unknown>): Account[] {
-  const db = json.db as { entries?: Array<Record<string, unknown>> } | undefined;
+  const db = json.db as {
+    entries?: Array<Record<string, unknown>>;
+    groups?: Array<Record<string, unknown>>;
+  } | undefined;
   if (!db || !Array.isArray(db.entries)) return [];
+
+  const groupMap = new Map<string, string>();
+  if (Array.isArray(db.groups)) {
+    for (const grp of db.groups as Array<Record<string, unknown>>) {
+      const uuid = typeof grp.uuid === 'string' ? grp.uuid : '';
+      const name = typeof grp.name === 'string' ? grp.name.trim() : '';
+      if (uuid && name) groupMap.set(uuid, name);
+    }
+  }
 
   const results: Account[] = [];
   for (const entry of db.entries) {
@@ -341,6 +353,8 @@ function parseAegisJson(json: Record<string, unknown>): Account[] {
       rawAlgo === 'SHA256' ? 'SHA-256' : rawAlgo === 'SHA512' ? 'SHA-512' : 'SHA-1';
 
     const note = typeof entry.note === 'string' ? entry.note.trim() : '';
+    const rawGroup = typeof entry.group === 'string' ? entry.group : '';
+    const folder = groupMap.get(rawGroup) ?? (rawGroup && !rawGroup.includes('-') ? rawGroup : '');
 
     results.push({
       id: crypto.randomUUID(),
@@ -353,8 +367,8 @@ function parseAegisJson(json: Record<string, unknown>): Account[] {
       period: Number(info.period) || 30,
       counter: Number(info.counter) || 0,
       domains: [],
-      folder: '',
-      pinned: false,
+      folder,
+      pinned: Boolean(entry.favorite),
       order: results.length,
       createdAt: Date.now(),
       ...(note ? { notes: note } : {}),
@@ -1031,9 +1045,11 @@ export async function parseImportText(
   return { accounts, errors };
 }
 
-/**
- * Exports accounts as newline-separated otpauth:// URIs.
- */
-export function exportPlaintextUris(accounts: Account[]): string {
-  return accounts.map((acc) => buildOtpAuthUri(acc)).join('\n') + '\n';
-}
+export {
+  export2FasJson,
+  exportAegisJson,
+  exportBitwardenJson,
+  exportKeepassxcCsv,
+  exportPlaintextUris,
+} from './exporters';
+
