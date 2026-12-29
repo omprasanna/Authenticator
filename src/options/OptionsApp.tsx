@@ -54,6 +54,7 @@ import {
   analyzeVaultHealth,
   applyTimeOffset,
   clampTimeOffsetSeconds,
+  formatAccountActivity,
   formatTimeOffset,
 } from '../core/vault-health';
 import { LANGUAGE_OPTIONS, type MessageKey } from '../core/i18n';
@@ -2373,6 +2374,7 @@ export function OptionsApp() {
                               <th>Folder</th>
                               <th>Domains</th>
                               <th>Recovery</th>
+                              <th>Last Used</th>
                               <th />
                             </tr>
                           </thead>
@@ -2381,6 +2383,17 @@ export function OptionsApp() {
                               const stats = getRecoveryCodeStats(acc.recoveryCodes);
                               const hasNotes = Boolean(acc.notes?.trim());
                               const isSelected = cleanBulkIds.has(acc.id);
+                              const activity = formatAccountActivity(acc);
+                              const activityTooltip =
+                                typeof acc.lastUsedAt === 'number' &&
+                                Number.isFinite(acc.lastUsedAt) &&
+                                acc.lastUsedAt > 0
+                                  ? `Last used ${new Date(acc.lastUsedAt).toLocaleDateString()}`
+                                  : typeof acc.createdAt === 'number' &&
+                                      Number.isFinite(acc.createdAt) &&
+                                      acc.createdAt > 0
+                                    ? `Added ${new Date(acc.createdAt).toLocaleDateString()} — never used`
+                                    : 'Never used';
                               return (
                                 <tr
                                   key={acc.id}
@@ -2442,6 +2455,20 @@ export function OptionsApp() {
                                     )}
                                   </td>
                                   <td>
+                                    {activity.isStale ? (
+                                      <span className="badge-pill warning" title={activityTooltip}>
+                                        {activity.label}
+                                      </span>
+                                    ) : (
+                                      <span
+                                        style={{ color: 'var(--text-secondary)' }}
+                                        title={activityTooltip}
+                                      >
+                                        {activity.label}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td>
                                     <button
                                       type="button"
                                       className="btn-icon"
@@ -2499,6 +2526,10 @@ export function OptionsApp() {
               );
               const unmappedIds = healthReport.unmappedDomainAccounts.map((a) => a.id);
               const exhaustedIds = healthReport.exhaustedRecoveryAccounts.map((a) => a.id);
+              const missingRecoveryIds = healthReport.missingRecoveryAccounts.map((a) => a.id);
+              const staleIds = healthReport.staleAccounts.map((a) => a.id);
+              const veryStaleIds = healthReport.veryStaleAccounts.map((a) => a.id);
+              const hasRecoveryIssue = exhaustedIds.length > 0 || missingRecoveryIds.length > 0;
               const hasBackupIssue = healthReport.backupMissing || healthReport.backupOutdated;
 
               return (
@@ -2660,38 +2691,156 @@ export function OptionsApp() {
                         )}
                       </div>
 
-                      <div className={`health-item${exhaustedIds.length > 0 ? ' warn' : ' ok'}`}>
+                      <div className={`health-item${hasRecoveryIssue ? ' warn' : ' ok'}`}>
                         <div className="health-item-main">
                           <div>
-                            <strong>Recovery Codes</strong>
+                            <strong>Recovery Code Coverage</strong>
                             <small>
-                              {exhaustedIds.length > 0
-                                ? `${exhaustedIds.length} account(s) have used all saved recovery codes — regenerate fresh ones soon.`
-                                : healthReport.withRecoveryCount > 0
-                                  ? `${healthReport.withRecoveryCount} of ${accounts.length} account(s) have unused recovery codes stored inside the vault.`
-                                  : 'No recovery codes stored yet. Click the key icon on any account in the popup to save backup codes.'}
+                              {accounts.length === 0
+                                ? 'No accounts stored yet.'
+                                : exhaustedIds.length > 0 && missingRecoveryIds.length > 0
+                                  ? `${healthReport.coveredRecoveryCount} of ${accounts.length} account(s) (${healthReport.recoveryCoveragePercent}%) have usable recovery codes. ${exhaustedIds.length} exhausted and ${missingRecoveryIds.length} missing recovery codes.`
+                                  : exhaustedIds.length > 0
+                                    ? `${healthReport.coveredRecoveryCount} of ${accounts.length} account(s) (${healthReport.recoveryCoveragePercent}%) have usable recovery codes. ${exhaustedIds.length} exhausted — regenerate fresh ones soon.`
+                                    : missingRecoveryIds.length > 0
+                                      ? `${healthReport.coveredRecoveryCount} of ${accounts.length} account(s) (${healthReport.recoveryCoveragePercent}%) have usable recovery codes. ${missingRecoveryIds.length} missing recovery codes.`
+                                      : `${healthReport.coveredRecoveryCount} of ${accounts.length} account(s) (${healthReport.recoveryCoveragePercent}%) have usable recovery codes stored inside the vault.`}
                             </small>
                           </div>
-                          {exhaustedIds.length > 0 ? (
-                            <button
-                              type="button"
-                              className="btn"
-                              style={{ padding: '5px 10px', fontSize: 12 }}
-                              onClick={() =>
-                                jumpToAccountsWithSelection(
-                                  exhaustedIds,
-                                  `Selected ${exhaustedIds.length} account(s) with exhausted recovery codes.`,
-                                )
-                              }
-                            >
-                              Select Affected
-                            </button>
-                          ) : (
-                            <span className={`badge-pill${healthReport.withRecoveryCount > 0 ? ' encrypted' : ''}`}>
-                              {healthReport.withRecoveryCount > 0 ? 'OK' : 'Optional'}
-                            </span>
-                          )}
+                          <div className="health-actions">
+                            {exhaustedIds.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: '5px 10px', fontSize: 12 }}
+                                onClick={() =>
+                                  jumpToAccountsWithSelection(
+                                    exhaustedIds,
+                                    `Selected ${exhaustedIds.length} account(s) with exhausted recovery codes.`,
+                                  )
+                                }
+                              >
+                                Select Exhausted ({exhaustedIds.length})
+                              </button>
+                            )}
+                            {missingRecoveryIds.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: '5px 10px', fontSize: 12 }}
+                                onClick={() =>
+                                  jumpToAccountsWithSelection(
+                                    missingRecoveryIds,
+                                    `Selected ${missingRecoveryIds.length} account(s) missing recovery codes.`,
+                                  )
+                                }
+                              >
+                                Select Missing ({missingRecoveryIds.length})
+                              </button>
+                            )}
+                            {!hasRecoveryIssue && (
+                              <span className="badge-pill encrypted">OK</span>
+                            )}
+                          </div>
                         </div>
+                        {hasRecoveryIssue && (
+                          <div className="health-sublist">
+                            {exhaustedIds.length > 0 && (
+                              <div>
+                                <strong>Exhausted:</strong>{' '}
+                                {healthReport.exhaustedRecoveryAccounts
+                                  .map((a) => `${a.issuer} (${a.label})`)
+                                  .join(' · ')}
+                              </div>
+                            )}
+                            {missingRecoveryIds.length > 0 && (
+                              <div>
+                                <strong>Missing:</strong>{' '}
+                                {healthReport.missingRecoveryAccounts
+                                  .slice(0, 10)
+                                  .map((a) => `${a.issuer} (${a.label})`)
+                                  .join(' · ')}
+                                {missingRecoveryIds.length > 10
+                                  ? ` +${missingRecoveryIds.length - 10} more`
+                                  : ''}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className={`health-item${staleIds.length > 0 ? ' warn' : ' ok'}`}>
+                        <div className="health-item-main">
+                          <div>
+                            <strong>Stale / Unused Accounts (6+ months)</strong>
+                            <small>
+                              {accounts.length === 0
+                                ? 'No accounts stored yet.'
+                                : staleIds.length === 0
+                                  ? 'All accounts have been added or used within the last 6 months.'
+                                  : `${staleIds.length} account(s) untouched for 6+ months${veryStaleIds.length > 0 ? ` (${veryStaleIds.length} for 12+ months)` : ''}. Review or remove obsolete accounts.`}
+                            </small>
+                          </div>
+                          <div className="health-actions">
+                            {veryStaleIds.length > 0 && veryStaleIds.length < staleIds.length ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  style={{ padding: '5px 10px', fontSize: 12 }}
+                                  onClick={() =>
+                                    jumpToAccountsWithSelection(
+                                      veryStaleIds,
+                                      `Selected ${veryStaleIds.length} account(s) untouched for 12+ months.`,
+                                    )
+                                  }
+                                >
+                                  Select 12m+ ({veryStaleIds.length})
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  style={{ padding: '5px 10px', fontSize: 12 }}
+                                  onClick={() =>
+                                    jumpToAccountsWithSelection(
+                                      staleIds,
+                                      `Selected ${staleIds.length} stale account(s) untouched for 6+ months.`,
+                                    )
+                                  }
+                                >
+                                  Select All Stale ({staleIds.length})
+                                </button>
+                              </>
+                            ) : staleIds.length > 0 ? (
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: '5px 10px', fontSize: 12 }}
+                                onClick={() =>
+                                  jumpToAccountsWithSelection(
+                                    staleIds,
+                                    `Selected ${staleIds.length} stale account(s) untouched for 6+ months.`,
+                                  )
+                                }
+                              >
+                                Select Stale ({staleIds.length})
+                              </button>
+                            ) : (
+                              <span className="badge-pill encrypted">OK</span>
+                            )}
+                          </div>
+                        </div>
+                        {staleIds.length > 0 && (
+                          <div className="health-sublist">
+                            <span>
+                              {healthReport.staleAccounts
+                                .slice(0, 10)
+                                .map((a) => `${a.issuer} (${a.label}) — ${formatAccountActivity(a).label}`)
+                                .join(' · ')}
+                              {staleIds.length > 10 ? ` +${staleIds.length - 10} more` : ''}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>

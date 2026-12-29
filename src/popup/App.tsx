@@ -68,6 +68,7 @@ import {
   lockVault,
   moveAccountToTrash,
   mutateAccounts,
+  recordAccountUsage,
   removePendingScans,
   restoreTrashedAccount,
   saveSettings,
@@ -596,6 +597,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
       if (encrypted && !locked) {
         await touchVaultActivity({ force: true });
       }
+      void recordAccountUsage(account.id).catch(() => {});
       setCopiedId(account.id);
       setTimeout(() => {
         setCopiedId((curr) => (curr === account.id ? null : curr));
@@ -627,6 +629,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
       });
 
       if (res.filled) {
+        await recordAccountUsage(account.id).catch(() => {});
         flashStatus(`Filled ${account.issuer} code`);
         if (surface === 'popup') {
           setTimeout(() => window.close(), 450);
@@ -637,6 +640,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
           settings.clipboardClearSeconds,
           account.type === 'hotp' ? undefined : codes[account.id]?.remainingSeconds,
         );
+        void recordAccountUsage(account.id).catch(() => {});
         flashStatus(
           surface === 'sidepanel'
             ? 'Code copied — press Alt+Shift+A or right-click to autofill from Side Panel'
@@ -649,6 +653,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
         settings.clipboardClearSeconds,
         account.type === 'hotp' ? undefined : codes[account.id]?.remainingSeconds,
       );
+      void recordAccountUsage(account.id).catch(() => {});
       flashStatus(
         surface === 'sidepanel'
           ? 'Code copied — press Alt+Shift+A or right-click to autofill from Side Panel'
@@ -710,8 +715,14 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
   }
 
   async function handleIncrementHotp(account: Account): Promise<void> {
+    const now = Math.floor(Date.now());
     await updateAccounts(
-      (latest) => latest.map((a) => (a.id === account.id ? { ...a, counter: a.counter + 1 } : a)),
+      (latest) =>
+        latest.map((a) =>
+          a.id === account.id
+            ? { ...a, counter: a.counter + 1, lastUsedAt: Math.max(a.lastUsedAt ?? 0, now) }
+            : a,
+        ),
       { markBackupDirty: false },
     );
   }

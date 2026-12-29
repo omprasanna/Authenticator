@@ -644,7 +644,7 @@ async function writePayload(
  */
 export async function mutateAccounts(
   updater: (accounts: Account[]) => Account[] | Promise<Account[]>,
-  options?: { markBackupDirty?: boolean },
+  options?: { markBackupDirty?: boolean; skipSync?: boolean },
 ): Promise<Account[]> {
   const { accounts: next, changed } = await withVaultWriteLock(async () => {
     const { vault, accounts, trash } = await readPayloadForWrite();
@@ -658,10 +658,42 @@ export async function mutateAccounts(
   if (changed && options?.markBackupDirty !== false) {
     await markVaultModified();
   }
-  if (changed) {
+  if (changed && options?.skipSync !== true) {
     await maybeAutoPushSync();
   }
   return next;
+}
+
+const USAGE_RECORD_THROTTLE_MS = 5 * 60 * 1000;
+
+/**
+ * Updates an account's local `lastUsedAt` timestamp without marking the backup
+ * dirty or triggering an automatic sync push.
+ */
+export async function recordAccountUsage(
+  accountId: string,
+  now = Date.now(),
+): Promise<Account[]> {
+  const ts = Number.isFinite(now) && now > 0 ? Math.floor(now) : null;
+  return mutateAccounts(
+    (latest) => {
+      if (ts === null) return latest;
+      const idx = latest.findIndex((a) => a.id === accountId);
+      if (idx === -1) return latest;
+      const target = latest[idx];
+      if (
+        typeof target.lastUsedAt === 'number' &&
+        Number.isFinite(target.lastUsedAt) &&
+        (target.lastUsedAt >= ts || ts - target.lastUsedAt < USAGE_RECORD_THROTTLE_MS)
+      ) {
+        return latest;
+      }
+      const next = [...latest];
+      next[idx] = { ...target, lastUsedAt: ts };
+      return next;
+    },
+    { markBackupDirty: false, skipSync: true },
+  );
 }
 
 /**

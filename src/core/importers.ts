@@ -109,6 +109,12 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
   const notes = typeof obj.notes === 'string' ? obj.notes.trim() : '';
   const rawColor = typeof obj.color === 'string' ? obj.color.trim().toLowerCase() : '';
   const color = isValidHexColor(rawColor) ? rawColor : '';
+  const lastUsedAt =
+    typeof obj.lastUsedAt === 'number' &&
+    Number.isFinite(obj.lastUsedAt) &&
+    obj.lastUsedAt > 0
+      ? Math.floor(obj.lastUsedAt)
+      : undefined;
 
   return {
     id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : crypto.randomUUID(),
@@ -132,6 +138,7 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
     ...(notes ? { notes } : {}),
     ...(color ? { color } : {}),
     ...(obj.strictDomainLock === true ? { strictDomainLock: true } : {}),
+    ...(lastUsedAt !== undefined ? { lastUsedAt } : {}),
   };
 }
 

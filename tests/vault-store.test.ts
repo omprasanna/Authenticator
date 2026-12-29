@@ -105,6 +105,53 @@ describe('vault account mutations', () => {
     const state = await loadVaultState();
     expect(state.accounts.map((a) => a.id).sort()).toEqual(['a', 'b', 'c']);
   });
+
+  it('records lastUsedAt without marking backup dirty or moving timestamps backwards', async () => {
+    const {
+      getBackupMeta,
+      loadVaultState,
+      mutateAccounts,
+      recordAccountUsage,
+      recordVaultBackup,
+    } = await import('../src/shared/vault-store');
+
+    await mutateAccounts(() => [makeAccount('a'), makeAccount('b')]);
+    await recordVaultBackup(1_000);
+
+    const afterFirst = await recordAccountUsage('a', 5_000.9);
+    expect(afterFirst.find((a) => a.id === 'a')?.lastUsedAt).toBe(5_000);
+    expect(afterFirst.find((a) => a.id === 'b')?.lastUsedAt).toBeUndefined();
+    expect((await getBackupMeta()).changesSinceBackup).toBe(0);
+
+    // Earlier timestamp must not overwrite a newer lastUsedAt
+    const afterEarlier = await recordAccountUsage('a', 3_000);
+    expect(afterEarlier.find((a) => a.id === 'a')?.lastUsedAt).toBe(5_000);
+
+    // Invalid timestamps are safely ignored
+    expect((await recordAccountUsage('a', Number.NaN)).find((a) => a.id === 'a')?.lastUsedAt).toBe(
+      5_000,
+    );
+    expect((await recordAccountUsage('a', 0)).find((a) => a.id === 'a')?.lastUsedAt).toBe(5_000);
+    expect((await recordAccountUsage('a', -100)).find((a) => a.id === 'a')?.lastUsedAt).toBe(
+      5_000,
+    );
+
+    // Updates within the 5-minute throttle window do not rewrite lastUsedAt
+    const afterThrottled = await recordAccountUsage('a', 5_000 + 60_000);
+    expect(afterThrottled.find((a) => a.id === 'a')?.lastUsedAt).toBe(5_000);
+
+    // Updates at or after the 5-minute throttle window persist the new timestamp
+    const afterWindow = await recordAccountUsage('a', 5_000 + 5 * 60_000);
+    expect(afterWindow.find((a) => a.id === 'a')?.lastUsedAt).toBe(305_000);
+
+    // Missing account ID is a safe no-op
+    const afterMissing = await recordAccountUsage('missing', 900_000);
+    expect(afterMissing.map((a) => a.id)).toEqual(['a', 'b']);
+    expect((await getBackupMeta()).changesSinceBackup).toBe(0);
+
+    const reloaded = await loadVaultState();
+    expect(reloaded.accounts.find((a) => a.id === 'a')?.lastUsedAt).toBe(305_000);
+  });
 });
 
 describe('pending scan concurrency', () => {

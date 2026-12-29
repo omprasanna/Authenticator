@@ -353,6 +353,13 @@
   color: var(--text-secondary);
 }
 
+.health-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .health-sublist {
   display: flex;
   flex-direction: column;

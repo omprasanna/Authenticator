@@ -30,6 +30,7 @@ import {
   lockVault,
   mutateAccounts,
   pullVaultFromSync,
+  recordAccountUsage,
   scheduleAutoLock,
   touchVaultActivity,
 } from '../shared/vault-store';
@@ -622,6 +623,7 @@ async function runTabOtpAction(options: {
       }
 
       if (result.filled) {
+        await recordAccountUsage(decision.account.id).catch(() => {});
         await showPageToast(options.tabId, `Filled ${decision.account.issuer} code`, 'success');
       } else {
         await showPageToast(
@@ -659,6 +661,7 @@ async function runTabOtpAction(options: {
     if (state.encrypted && !state.locked) {
       await touchVaultActivity({ force: true });
     }
+    await recordAccountUsage(decision.account.id).catch(() => {});
     await showPageToast(options.tabId, `Copied ${decision.account.issuer} code`, 'success');
   } catch (err) {
     const msg = err instanceof Error ? err.message : '2FA action failed';

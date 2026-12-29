@@ -36,6 +36,8 @@ export interface Account {
   color?: string;
   /** Optional per-account strict domain lock blocking autofill on unmatched domains */
   strictDomainLock?: boolean;
+  /** Timestamp (ms) when this account's code was last copied, autofilled, or incremented */
+  lastUsedAt?: number;
 }
 
 export type ThemePreference = 'system' | 'dark' | 'light';
