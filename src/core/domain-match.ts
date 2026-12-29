@@ -64,6 +64,9 @@ const ISSUER_DOMAIN_ALIASES: Record<string, string[]> = {
   render: ['render.com'],
   railway: ['railway.app'],
   sentry: ['sentry.io'],
+  battlenet: ['battle.net', 'blizzard.com'],
+  blizzard: ['battle.net', 'blizzard.com'],
+  yandex: ['yandex.ru', 'yandex.com', 'ya.ru'],
 };
 
 /**

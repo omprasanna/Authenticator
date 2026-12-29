@@ -40,7 +40,11 @@ export async function autofillCodeInTab(
       if (canFillPreferred) {
         const fillRes = (await ext.tabs.sendMessage(
           tabId,
-          { type: 'AUTH_AUTOFILL_CODE', code, autoSubmit: options.autoSubmit },
+          {
+            type: 'AUTH_AUTOFILL_CODE',
+            code,
+            ...(options.autoSubmit ? { autoSubmit: true } : {}),
+          },
           { frameId: preferredFrameId },
         )) as OtpFillResult | undefined;
 
@@ -49,7 +53,7 @@ export async function autofillCodeInTab(
             filled: true,
             mode: fillRes.mode,
             frameId: preferredFrameId,
-            submitted: fillRes.submitted,
+            ...(fillRes.submitted !== undefined ? { submitted: fillRes.submitted } : {}),
           };
         }
       }
@@ -110,7 +114,11 @@ export async function autofillCodeInTab(
     try {
       const fillRes = (await ext.tabs.sendMessage(
         tabId,
-        { type: 'AUTH_AUTOFILL_CODE', code, autoSubmit: options?.autoSubmit },
+        {
+          type: 'AUTH_AUTOFILL_CODE',
+          code,
+          ...(options?.autoSubmit ? { autoSubmit: true } : {}),
+        },
         { frameId: candidate.frameId },
       )) as OtpFillResult | undefined;
 
@@ -119,7 +127,7 @@ export async function autofillCodeInTab(
           filled: true,
           mode: fillRes.mode,
           frameId: candidate.frameId,
-          submitted: fillRes.submitted,
+          ...(fillRes.submitted !== undefined ? { submitted: fillRes.submitted } : {}),
         };
       }
     } catch {

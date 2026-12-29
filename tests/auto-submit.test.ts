@@ -301,7 +301,7 @@ describe('Auto-Submit After Autofill', () => {
 
       const res = fillOtpInDocument(mockDoc, '123456');
       expect(res.filled).toBe(true);
-      expect(res.submitted).toBe(false);
+      expect(res.submitted).toBeFalsy();
       expect(submitted).toBe(false);
       expect(value).toBe('123456');
     });

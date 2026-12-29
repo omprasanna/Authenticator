@@ -2,9 +2,12 @@
  * Cross-browser WebExtension API adapter supporting Chrome, Edge, and Firefox MV3.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const globalExt = (globalThis as any).browser ?? (globalThis as any).chrome;
-
-export const ext: typeof chrome = globalExt;
+export const ext: typeof chrome = new Proxy({} as typeof chrome, {
+  get(_target, prop) {
+    const current = (globalThis as any).browser ?? (globalThis as any).chrome;
+    return current?.[prop];
+  },
+});
 
 export async function storageLocalGet<T extends Record<string, unknown>>(
   keys: string | string[],

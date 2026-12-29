@@ -1,4 +1,4 @@
-export type OtpType = 'totp' | 'hotp' | 'steam';
+export type OtpType = 'totp' | 'hotp' | 'steam' | 'battlenet' | 'yandex';
 
 export type OtpAlgorithm = 'SHA-1' | 'SHA-256' | 'SHA-512';
 

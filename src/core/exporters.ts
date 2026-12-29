@@ -25,7 +25,16 @@ export function exportAegisJson(accounts: Account[]): string {
 
   const entries = accounts.map((acc) => {
     const rawType = acc.type.toLowerCase();
-    const type = rawType === 'hotp' ? 'hotp' : rawType === 'steam' ? 'steam' : 'totp';
+    const type =
+      rawType === 'hotp'
+        ? 'hotp'
+        : rawType === 'steam'
+          ? 'steam'
+          : rawType === 'battlenet'
+            ? 'battlenet'
+            : rawType === 'yandex'
+              ? 'yandex'
+              : 'totp';
     const algo = acc.algorithm.replace('-', '').toUpperCase(); // SHA1, SHA256, SHA512
     const groupUuid = acc.folder.trim() ? groupMap.get(acc.folder.trim()) ?? null : null;
 
@@ -81,7 +90,16 @@ export function export2FasJson(accounts: Account[]): string {
 
   const services = accounts.map((acc) => {
     const rawType = acc.type.toUpperCase();
-    const tokenType = rawType === 'HOTP' ? 'HOTP' : rawType === 'STEAM' ? 'STEAM' : 'TOTP';
+    const tokenType =
+      rawType === 'HOTP'
+        ? 'HOTP'
+        : rawType === 'STEAM'
+          ? 'STEAM'
+          : rawType === 'BATTLENET'
+            ? 'BATTLENET'
+            : rawType === 'YANDEX'
+              ? 'YANDEX'
+              : 'TOTP';
     const algo = acc.algorithm.replace('-', '').toUpperCase(); // SHA1, SHA256, SHA512
     const groupId = acc.folder.trim() ? groupMap.get(acc.folder.trim()) ?? null : null;
 

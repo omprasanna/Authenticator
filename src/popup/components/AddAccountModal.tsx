@@ -414,11 +414,23 @@ export function AddAccountModal({
                 id="manual-type"
                 className="select"
                 value={otpType}
-                onChange={(e) => setOtpType(e.target.value as OtpType)}
+                onChange={(e) => {
+                  const nextType = e.target.value as OtpType;
+                  setOtpType(nextType);
+                  if (nextType === 'battlenet' || nextType === 'yandex') {
+                    setDigits(8);
+                  } else if (nextType === 'steam') {
+                    setDigits(5);
+                  } else if (digits === 8 || digits === 5) {
+                    setDigits(6);
+                  }
+                }}
               >
                 <option value="totp">TOTP (Time)</option>
                 <option value="hotp">HOTP (Counter)</option>
                 <option value="steam">Steam Guard</option>
+                <option value="battlenet">Battle.net</option>
+                <option value="yandex">Yandex</option>
               </select>
             </div>
 

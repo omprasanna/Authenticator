@@ -342,6 +342,14 @@ export function getGoogleMigrationIncompatibilityReasons(
     reasons.push('Steam Guard tokens are not supported by Google Authenticator migration');
     return reasons;
   }
+  if (account.type === 'battlenet') {
+    reasons.push('Battle.net tokens are not supported by Google Authenticator migration');
+    return reasons;
+  }
+  if (account.type === 'yandex') {
+    reasons.push('Yandex tokens are not supported by Google Authenticator migration');
+    return reasons;
+  }
   const period = account.period ?? 30;
   if (account.type === 'totp' && period !== 30) {
     reasons.push(`custom ${period}s period (only 30s is supported)`);

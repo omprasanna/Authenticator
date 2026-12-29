@@ -44,6 +44,12 @@ export function formatOtpParamsSummary(account: Account): string {
   if (account.type === 'steam') {
     return `Steam Guard · 5 chars · ${period}s`;
   }
+  if (account.type === 'battlenet') {
+    return `Battle.net · ${account.digits} digits · ${period}s`;
+  }
+  if (account.type === 'yandex') {
+    return `Yandex · ${account.digits} digits · ${period}s · ${account.algorithm}`;
+  }
   if (account.type === 'hotp') {
     return `HOTP · ${account.digits} digits · Counter ${account.counter} · ${account.algorithm}`;
   }

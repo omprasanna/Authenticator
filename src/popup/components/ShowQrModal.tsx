@@ -17,6 +17,8 @@ interface ShowQrModalProps {
 
 function formatOtpParamBadge(account: Account): string {
   if (account.type === 'steam') return 'STEAM · 5 chars';
+  if (account.type === 'battlenet') return `BATTLENET · ${account.digits} digits`;
+  if (account.type === 'yandex') return `YANDEX · ${account.digits} digits`;
   if (account.type === 'hotp') return `HOTP · Counter ${account.counter}`;
   return `TOTP · ${account.digits} digits · ${account.period}s`;
 }

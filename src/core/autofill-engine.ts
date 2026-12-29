@@ -502,7 +502,11 @@ export function fillOtpInDocument(
     submitted = triggerFormSubmission(lastInput);
   }
 
-  return { filled: true, mode: target.mode, submitted };
+  return {
+    filled: true,
+    mode: target.mode,
+    ...(options?.autoSubmit ? { submitted } : {}),
+  };
 }
 
 /**
