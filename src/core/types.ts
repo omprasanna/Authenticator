@@ -106,6 +106,15 @@ export interface SyncStatus {
   bytesUsed: number;
 }
 
+export interface LocalSyncFolderMeta {
+  enabled: boolean;
+  autoBackup: boolean;
+  folderName: string;
+  lastBackupAt: number | null;
+  lastError: string | null;
+  lastFilename: string | null;
+}
+
 export interface BackupMeta {
   /** Timestamp (ms) of the last full backup export */
   lastBackupAt: number | null;

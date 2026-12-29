@@ -70,7 +70,16 @@ import {
   type SyncStatus,
   type ThemePreference,
   type TrashedAccount,
+  type LocalSyncFolderMeta,
 } from '../core/types';
+import {
+  DEFAULT_LOCAL_SYNC_META,
+  getStoredDirectoryHandle,
+  isFileSystemAccessSupported,
+  removeStoredDirectoryHandle,
+  storeDirectoryHandle,
+  verifyDirectoryPermission,
+} from '../core/local-sync-folder';
 import { AccountAvatar } from '../shared/AccountAvatar';
 import { ext, sendRuntimeMessage } from '../shared/browser';
 import { clearFaviconCache, loadFaviconCache } from '../shared/favicon-store';
@@ -78,6 +87,7 @@ import { applyDocumentLanguage, t } from '../shared/i18n';
 import { checkPasskeyPrfAvailability } from '../shared/webauthn-prf';
 import {
   FingerprintIcon,
+  FolderIcon,
   HeartPulseIcon,
   LockIcon,
   PrinterIcon,
@@ -103,6 +113,7 @@ import {
   enablePasskeyUnlock,
   enableVaultEncryption,
   getBackupMeta,
+  getLocalSyncMeta,
   getPasskeyUnlockConfig,
   getSyncStatus,
   inspectRemoteSyncVault,
@@ -117,7 +128,9 @@ import {
   restoreTrashedAccount,
   restoreTrashedAccounts,
   saveSettings,
+  setLocalSyncMeta,
   touchVaultActivity,
+  triggerLocalFolderSnapshot,
   unlockVault,
   unlockVaultWithPasskey,
   wipeVault,
@@ -219,17 +232,26 @@ export function OptionsApp() {
   const [importPass, setImportPass] = useState('');
   const [needsImportPass, setNeedsImportPass] = useState(false);
 
+  // Local sync folder state
+  const [localSyncMeta, setLocalSyncMetaState] = useState<LocalSyncFolderMeta>(DEFAULT_LOCAL_SYNC_META);
+  const [localSyncSupported, setLocalSyncSupported] = useState(false);
+  const [localSyncHasHandle, setLocalSyncHasHandle] = useState(false);
+  const [localSyncPermissionGranted, setLocalSyncPermissionGranted] = useState(false);
+  const [localSyncBusy, setLocalSyncBusy] = useState(false);
+  const [localSyncPassword, setLocalSyncPassword] = useState('');
+
   // Wipe confirmation
   const [wipeConfirm, setWipeConfirm] = useState('');
 
   const refresh = useCallback(async () => {
-    const [state, status, remote, cache, passkey, avail] = await Promise.all([
+    const [state, status, remote, cache, passkey, avail, lsMeta] = await Promise.all([
       loadVaultState(),
       getSyncStatus(),
       inspectRemoteSyncVault(),
       loadFaviconCache(),
       getPasskeyUnlockConfig(),
       checkPasskeyPrfAvailability(),
+      getLocalSyncMeta(),
     ]);
     setEncrypted(state.encrypted);
     setLocked(state.locked);
@@ -242,6 +264,27 @@ export function OptionsApp() {
     setFaviconCache(cache);
     setPasskeyConfig(state.encrypted ? passkey : null);
     setPasskeyAvail(avail);
+    setLocalSyncMetaState(lsMeta);
+
+    const supported = isFileSystemAccessSupported();
+    setLocalSyncSupported(supported);
+    if (supported) {
+      try {
+        const handle = await getStoredDirectoryHandle();
+        if (handle) {
+          setLocalSyncHasHandle(true);
+          const granted = await verifyDirectoryPermission(handle, false);
+          setLocalSyncPermissionGranted(granted);
+        } else {
+          setLocalSyncHasHandle(false);
+          setLocalSyncPermissionGranted(false);
+        }
+      } catch {
+        setLocalSyncHasHandle(false);
+        setLocalSyncPermissionGranted(false);
+      }
+    }
+
     applyTheme(state.settings.theme);
     applyDocumentLanguage(state.settings.language, 'optionsTitle');
     setLoading(false);
@@ -718,6 +761,91 @@ export function OptionsApp() {
       type: 'warning',
       text: `Exported ${exportAccounts.length} account(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''} to KeePassXC CSV. Store this file securely and delete it when done.`,
     });
+  }
+
+  async function handleChooseFolder(): Promise<void> {
+    setNotice(null);
+    try {
+      if (typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker !== 'function') {
+        throw new Error('File System Access API is not supported in this browser.');
+      }
+      const picker = (window as unknown as { showDirectoryPicker: (opts?: unknown) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
+      const handle = await picker({
+        id: 'authenticator-backup-folder',
+        mode: 'readwrite',
+      });
+      await storeDirectoryHandle(handle);
+      setLocalSyncHasHandle(true);
+      setLocalSyncPermissionGranted(true);
+      const updated = await setLocalSyncMeta({
+        enabled: true,
+        autoBackup: true,
+        folderName: handle.name || 'Selected Folder',
+        lastError: null,
+      });
+      setLocalSyncMetaState(updated);
+      setNotice({
+        type: 'success',
+        text: `Connected local backup folder "${handle.name}". Encrypted snapshots will be saved here.`,
+      });
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not access folder',
+      });
+    }
+  }
+
+  async function handleDisconnectFolder(): Promise<void> {
+    await removeStoredDirectoryHandle();
+    setLocalSyncHasHandle(false);
+    setLocalSyncPermissionGranted(false);
+    const updated = await setLocalSyncMeta({
+      enabled: false,
+      autoBackup: false,
+      folderName: '',
+      lastError: null,
+    });
+    setLocalSyncMetaState(updated);
+    setNotice({ type: 'warning', text: 'Disconnected local sync folder.' });
+  }
+
+  async function handleGrantPermission(): Promise<void> {
+    const handle = await getStoredDirectoryHandle();
+    if (!handle) return;
+    const granted = await verifyDirectoryPermission(handle, true);
+    setLocalSyncPermissionGranted(granted);
+    if (granted) {
+      setNotice({ type: 'success', text: 'Folder access permission granted.' });
+    } else {
+      setNotice({ type: 'error', text: 'Folder access permission was not granted.' });
+    }
+  }
+
+  async function handleTriggerLocalSnapshot(): Promise<void> {
+    setNotice(null);
+    setLocalSyncBusy(true);
+    try {
+      const res = await triggerLocalFolderSnapshot(encrypted ? undefined : localSyncPassword);
+      const updated = await getLocalSyncMeta();
+      setLocalSyncMetaState(updated);
+      setNotice({
+        type: 'success',
+        text: `Created encrypted snapshot "${res.filename}" in ${localSyncMeta.folderName || 'folder'}.`,
+      });
+      if (isFullExport) {
+        const meta = await recordVaultBackup(res.writtenAt);
+        setBackupMeta(meta);
+      }
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to write snapshot',
+      });
+    } finally {
+      setLocalSyncBusy(false);
+    }
   }
 
   async function runTextImport(content: string, password?: string): Promise<void> {
@@ -2066,6 +2194,157 @@ export function OptionsApp() {
                           </button>
                         )}
                       </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="card">
+                  <div className="card-header-row">
+                    <div>
+                      <h2>Local Sync Folder Auto-Backup (File System Access API)</h2>
+                      <p className="card-desc">
+                        Automatically save encrypted <code>.authbackup.json</code> snapshots directly to a folder on your computer (e.g. OneDrive, iCloud Drive, Dropbox, or Syncthing) with zero cloud accounts or OAuth setup.
+                      </p>
+                    </div>
+                    {localSyncMeta.enabled && localSyncHasHandle && (
+                      <span className="badge-pill encrypted">Folder Connected</span>
+                    )}
+                  </div>
+
+                  {!localSyncSupported ? (
+                    <div className="alert alert-info" style={{ marginTop: 8 }}>
+                      <strong>Browser Notice:</strong> The File System Access API is supported in Chromium browsers (Chrome, Edge, Brave, Opera). On Firefox, use manual Encrypted Backup exports or Zero-Knowledge Browser Sync above.
+                    </div>
+                  ) : !localSyncHasHandle ? (
+                    <div>
+                      <p style={{ marginTop: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                        Choose a folder on your computer to enable automated or manual encrypted snapshots.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => void handleChooseFolder()}
+                      >
+                        <FolderIcon size={14} /> Choose Backup Folder…
+                      </button>
+                    </div>
+                  ) : (
+                    <div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '10px 12px',
+                          background: 'var(--bg-secondary)',
+                          borderRadius: 'var(--radius-sm)',
+                          marginBottom: 12,
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 13, fontWeight: 650 }}>
+                            📁 {localSyncMeta.folderName || 'Selected Folder'}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 11.5,
+                              color: localSyncPermissionGranted
+                                ? 'var(--text-success)'
+                                : 'var(--text-warning)',
+                              marginTop: 2,
+                            }}
+                          >
+                            {localSyncPermissionGranted
+                              ? '● Read/write permission granted'
+                              : '⚠️ Permission needed'}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          {!localSyncPermissionGranted && (
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              style={{ fontSize: 12 }}
+                              onClick={() => void handleGrantPermission()}
+                            >
+                              Grant Permission
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ fontSize: 12 }}
+                            onClick={() => void handleChooseFolder()}
+                          >
+                            Change Folder
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            style={{ fontSize: 12 }}
+                            onClick={() => void handleDisconnectFolder()}
+                          >
+                            Disconnect
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="toggle-row" style={{ marginBottom: 12 }}>
+                        <div>
+                          <label htmlFor="local-sync-auto-toggle">Automatic Snapshots on Vault Changes</label>
+                          <small>
+                            Automatically write an encrypted backup snapshot whenever accounts are added, edited, or removed (requires vault encryption).
+                          </small>
+                        </div>
+                        <input
+                          id="local-sync-auto-toggle"
+                          type="checkbox"
+                          checked={localSyncMeta.autoBackup}
+                          onChange={async (e) => {
+                            const next = await setLocalSyncMeta({ autoBackup: e.target.checked });
+                            setLocalSyncMetaState(next);
+                          }}
+                        />
+                      </div>
+
+                      {!encrypted && (
+                        <div className="alert alert-warning" style={{ fontSize: 12, marginBottom: 12 }}>
+                          Vault encryption is currently disabled. Encrypted snapshots protect your secrets. Enter a backup password below to snapshot now, or enable Master Passphrase encryption in Security &amp; Lock for automatic snapshots.
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        {!encrypted && (
+                          <input
+                            type="password"
+                            className="input"
+                            style={{ maxWidth: 240 }}
+                            placeholder="Backup password (min 6 chars)"
+                            value={localSyncPassword}
+                            onChange={(e) => setLocalSyncPassword(e.target.value)}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={localSyncBusy || (!encrypted && localSyncPassword.length < 6)}
+                          onClick={() => void handleTriggerLocalSnapshot()}
+                        >
+                          {localSyncBusy ? 'Writing Snapshot…' : 'Snapshot Now'}
+                        </button>
+                        {localSyncMeta.lastBackupAt && (
+                          <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                            Last snapshot: {new Date(localSyncMeta.lastBackupAt).toLocaleString()}{' '}
+                            {localSyncMeta.lastFilename && `(${localSyncMeta.lastFilename})`}
+                          </span>
+                        )}
+                      </div>
+
+                      {localSyncMeta.lastError && (
+                        <div className="alert alert-error" style={{ marginTop: 10, fontSize: 12 }}>
+                          {localSyncMeta.lastError}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

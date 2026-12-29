@@ -49,7 +49,16 @@ import {
   type SyncStatus,
   type TrashedAccount,
   type VaultPayload,
+  type BackupFileV1,
+  type LocalSyncFolderMeta,
 } from '../core/types';
+import {
+  DEFAULT_LOCAL_SYNC_META,
+  getStoredDirectoryHandle,
+  verifyDirectoryPermission,
+  writeEncryptedSnapshot,
+} from '../core/local-sync-folder';
+import { createBackupFile } from '../core/crypto';
 import {
   ext,
   isStorageSyncAvailable,
@@ -73,6 +82,7 @@ const VAULT_KEY = 'authenticator_vault_v1';
 const SETTINGS_KEY = 'authenticator_settings_v1';
 const BACKUP_META_KEY = 'authenticator_backup_meta_v1';
 const SYNC_STATUS_KEY = 'authenticator_sync_status_v1';
+const LOCAL_SYNC_META_KEY = 'authenticator_local_sync_meta_v1';
 const SESSION_AES_JWK_KEY = 'authenticator_session_aes_jwk';
 const SESSION_PENDING_SCANS_KEY = 'authenticator_pending_scans';
 export const AUTOLOCK_ALARM_NAME = 'authenticator_autolock';
@@ -661,6 +671,9 @@ export async function mutateAccounts(
   if (changed && options?.skipSync !== true) {
     await maybeAutoPushSync();
   }
+  if (changed) {
+    await maybeAutoSnapshotLocalFolder();
+  }
   return next;
 }
 
@@ -712,6 +725,7 @@ export async function moveAccountToTrash(
   if (outcome.removed !== null) {
     await markVaultModified(now);
     await maybeAutoPushSync();
+    await maybeAutoSnapshotLocalFolder();
   }
   return outcome;
 }
@@ -732,6 +746,7 @@ export async function restoreTrashedAccount(
   if (outcome.restored !== null) {
     await markVaultModified(now);
     await maybeAutoPushSync();
+    await maybeAutoSnapshotLocalFolder();
   }
   return outcome;
 }
@@ -752,6 +767,7 @@ export async function moveAccountsToTrash(
   if (outcome.removed.length > 0) {
     await markVaultModified(now);
     await maybeAutoPushSync();
+    await maybeAutoSnapshotLocalFolder();
   }
   return outcome;
 }
@@ -772,6 +788,7 @@ export async function restoreTrashedAccounts(
   if (outcome.restored.length > 0) {
     await markVaultModified(now);
     await maybeAutoPushSync();
+    await maybeAutoSnapshotLocalFolder();
   }
   return outcome;
 }
@@ -788,6 +805,7 @@ export async function deleteTrashedAccountPermanently(
     return writePayload(vault, accounts, updatedTrash);
   });
   await maybeAutoPushSync();
+  await maybeAutoSnapshotLocalFolder();
   return nextTrash;
 }
 
@@ -800,6 +818,7 @@ export async function emptyTrash(): Promise<void> {
     await writePayload(vault, accounts, []);
   });
   await maybeAutoPushSync();
+  await maybeAutoSnapshotLocalFolder();
 }
 
 /**
@@ -816,6 +835,7 @@ export async function enableVaultEncryption(passphrase: string): Promise<void> {
     await storageSessionSet({ [SESSION_AES_JWK_KEY]: jwk });
     await scheduleAutoLock();
   });
+  await maybeAutoSnapshotLocalFolder();
 }
 
 /**
@@ -841,6 +861,7 @@ export async function changeVaultPassphrase(
     await scheduleAutoLock();
   });
   await maybeAutoPushSync();
+  await maybeAutoSnapshotLocalFolder();
 }
 
 /**
@@ -1090,5 +1111,137 @@ async function maybeAutoPushSync(): Promise<void> {
     await pushVaultToSync();
   } catch {
     // Sync errors are recorded in SyncStatus.lastError; never fail local vault writes.
+  }
+}
+
+/**
+ * Returns current metadata and status for local sync folder auto-backup.
+ */
+export async function getLocalSyncMeta(): Promise<LocalSyncFolderMeta> {
+  const data = await storageLocalGet<Record<string, unknown>>([LOCAL_SYNC_META_KEY]);
+  const raw = data[LOCAL_SYNC_META_KEY] as Partial<LocalSyncFolderMeta> | undefined;
+  return {
+    ...DEFAULT_LOCAL_SYNC_META,
+    ...(raw ?? {}),
+  };
+}
+
+/**
+ * Updates metadata for local sync folder auto-backup.
+ */
+export async function setLocalSyncMeta(
+  patch: Partial<LocalSyncFolderMeta>,
+): Promise<LocalSyncFolderMeta> {
+  const current = await getLocalSyncMeta();
+  const next: LocalSyncFolderMeta = {
+    ...current,
+    ...patch,
+  };
+  await storageLocalSet({ [LOCAL_SYNC_META_KEY]: next });
+  return next;
+}
+
+/**
+ * Manually creates an encrypted backup snapshot in the connected local folder.
+ */
+export async function triggerLocalFolderSnapshot(
+  password?: string,
+): Promise<{ filename: string; writtenAt: number }> {
+  const meta = await getLocalSyncMeta();
+  if (!meta.enabled) {
+    throw new Error('Local sync folder is not enabled.');
+  }
+
+  const handle = await getStoredDirectoryHandle();
+  if (!handle) {
+    throw new Error('No local sync folder is connected. Select a folder in settings.');
+  }
+
+  const hasPermission = await verifyDirectoryPermission(handle, true);
+  if (!hasPermission) {
+    throw new Error('Permission to write to the selected local folder was denied.');
+  }
+
+  const vault = await getStoredVault();
+  let backup: BackupFileV1;
+
+  if (vault.encrypted) {
+    backup = {
+      format: 'authenticator-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      encrypted: true,
+      kdf: vault.kdf,
+      iterations: vault.iterations,
+      salt: vault.salt,
+      iv: vault.iv,
+      ciphertext: vault.ciphertext,
+    };
+  } else {
+    if (!password || password.trim().length < 6) {
+      throw new Error(
+        'Backup password (at least 6 characters) is required to encrypt local snapshots when vault encryption is disabled.',
+      );
+    }
+    backup = await createBackupFile(vault.payload.accounts, password.trim());
+  }
+
+  try {
+    const { filename, writtenAt } = await writeEncryptedSnapshot(handle, backup);
+    await setLocalSyncMeta({
+      lastBackupAt: writtenAt,
+      lastFilename: filename,
+      lastError: null,
+    });
+    await recordVaultBackup(writtenAt);
+    return { filename, writtenAt };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await setLocalSyncMeta({ lastError: msg });
+    throw err;
+  }
+}
+
+/**
+ * Automatically saves an encrypted snapshot to the local sync folder if enabled and permission is granted.
+ * Strictly verifies the vault is encrypted before writing to disk. Never writes plaintext.
+ */
+export async function maybeAutoSnapshotLocalFolder(): Promise<void> {
+  try {
+    const meta = await getLocalSyncMeta();
+    if (!meta.enabled || !meta.autoBackup) return;
+
+    const handle = await getStoredDirectoryHandle();
+    if (!handle) return;
+
+    const hasPermission = await verifyDirectoryPermission(handle, false);
+    if (!hasPermission) return;
+
+    const vault = await getStoredVault();
+    if (!vault.encrypted) return;
+
+    const backup: BackupFileV1 = {
+      format: 'authenticator-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      encrypted: true,
+      kdf: vault.kdf,
+      iterations: vault.iterations,
+      salt: vault.salt,
+      iv: vault.iv,
+      ciphertext: vault.ciphertext,
+    };
+
+    const { filename, writtenAt } = await writeEncryptedSnapshot(handle, backup);
+    await setLocalSyncMeta({
+      lastBackupAt: writtenAt,
+      lastFilename: filename,
+      lastError: null,
+    });
+    await recordVaultBackup(writtenAt);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const current = await getLocalSyncMeta();
+    await setLocalSyncMeta({ ...current, lastError: msg });
   }
 }
