@@ -37,18 +37,22 @@ export function parseOtpAuthUri(rawUri: string): ParsedOtpAccount {
     throw new Error('Invalid otpauth:// URI format');
   }
 
-  if (url.protocol !== 'otpauth:') {
-    throw new Error(`Unsupported URI scheme "${url.protocol}" (expected otpauth:)`);
+  if (url.protocol !== 'otpauth:' && url.protocol !== 'yaotp:') {
+    throw new Error(`Unsupported URI scheme "${url.protocol}" (expected otpauth: or yaotp:)`);
   }
 
   const hostType = url.hostname.toLowerCase();
   let type: OtpType;
-  if (hostType === 'totp') {
+  if (url.protocol === 'yaotp:' || hostType === 'yandex') {
+    type = 'yandex';
+  } else if (hostType === 'totp') {
     type = 'totp';
   } else if (hostType === 'hotp') {
     type = 'hotp';
   } else if (hostType === 'steam') {
     type = 'steam';
+  } else if (hostType === 'battlenet' || hostType === 'battle') {
+    type = 'battlenet';
   } else {
     throw new Error(`Unsupported OTP type "${hostType}"`);
   }
@@ -70,23 +74,42 @@ export function parseOtpAuthUri(rawUri: string): ParsedOtpAccount {
   }
 
   const paramIssuer = (url.searchParams.get('issuer') ?? '').trim();
-  const issuer = paramIssuer || pathIssuer || 'Account';
+  const issuer = paramIssuer || pathIssuer || (type === 'battlenet' ? 'Battle.net' : type === 'yandex' ? 'Yandex' : 'Account');
 
-  // Detect Steam Guard tokens encoded as otpauth://totp/... with issuer=Steam or encoder=steam
+  // Detect Steam Guard, Battle.net, and Yandex tokens
   const encoder = (url.searchParams.get('encoder') ?? '').toLowerCase();
-  if (encoder === 'steam' || (type === 'totp' && issuer.toLowerCase() === 'steam' && url.searchParams.get('digits') === '5')) {
+  const issuerLower = issuer.toLowerCase();
+  if (
+    encoder === 'steam' ||
+    (type === 'totp' && issuerLower === 'steam' && url.searchParams.get('digits') === '5')
+  ) {
     type = 'steam';
+  } else if (
+    encoder === 'battlenet' ||
+    encoder === 'battle' ||
+    (type === 'totp' &&
+      (issuerLower === 'battle.net' || issuerLower === 'blizzard' || issuerLower === 'battlenet'))
+  ) {
+    type = 'battlenet';
+  } else if (
+    encoder === 'yandex' ||
+    url.protocol === 'yaotp:' ||
+    (type === 'totp' && (issuerLower === 'yandex' || issuerLower === 'яндекс'))
+  ) {
+    type = 'yandex';
   }
 
   const algorithm = normalizeAlgorithm(url.searchParams.get('algorithm'));
 
   const digitsParam = parseInt(url.searchParams.get('digits') ?? '', 10);
+  const defaultDigits =
+    type === 'steam' ? 5 : type === 'battlenet' || type === 'yandex' ? 8 : 6;
   const digits =
     type === 'steam'
       ? 5
       : Number.isFinite(digitsParam) && digitsParam >= 4 && digitsParam <= 10
         ? digitsParam
-        : 6;
+        : defaultDigits;
 
   const periodParam = parseInt(url.searchParams.get('period') ?? '', 10);
   const period =
@@ -129,6 +152,12 @@ export function buildOtpAuthUri(account: Pick<Account, 'type' | 'issuer' | 'labe
   if (account.type === 'steam') {
     params.set('digits', '5');
     params.set('encoder', 'steam');
+  } else if (account.type === 'battlenet') {
+    params.set('digits', String(account.digits || 8));
+    params.set('encoder', 'battlenet');
+  } else if (account.type === 'yandex') {
+    params.set('digits', String(account.digits || 8));
+    params.set('encoder', 'yandex');
   } else if (account.digits !== 6) {
     params.set('digits', String(account.digits));
   }

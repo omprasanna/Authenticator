@@ -64,6 +64,9 @@ const ISSUER_DOMAIN_ALIASES: Record<string, string[]> = {
   render: ['render.com'],
   railway: ['railway.app'],
   sentry: ['sentry.io'],
+  battlenet: ['battle.net', 'blizzard.com'],
+  blizzard: ['battle.net', 'blizzard.com'],
+  yandex: ['yandex.ru', 'yandex.com', 'ya.ru'],
 };
 
 /**
@@ -247,13 +250,60 @@ export function canAutofillAccountOnHost(
 }
 
 /**
- * Returns matching accounts for the active hostname, sorted by match strength then order.
+ * Checks whether an account is explicitly designated as the default for a domain.
+ */
+export function isDefaultAccountForDomain(
+  account: Pick<Account, 'defaultForDomains'>,
+  domain: string | null | undefined,
+): boolean {
+  if (!domain || !Array.isArray(account.defaultForDomains)) return false;
+  const cleanDomain = extractHostname(domain) ?? domain.trim().toLowerCase();
+  if (!cleanDomain) return false;
+  return account.defaultForDomains.some((d) => {
+    const cleanD = extractHostname(d) ?? d.trim().toLowerCase();
+    return cleanD === cleanDomain || cleanD === '*';
+  });
+}
+
+/**
+ * Sorts matched accounts for an active domain:
+ * 1. Explicit default account for this domain comes first.
+ * 2. Most Recently Used (lastUsedAt descending).
+ * 3. Domain match strength score descending.
+ * 4. Account order ascending.
+ */
+export function sortMatchedAccountsForDomain(
+  accounts: Account[],
+  activeHostname: string | null,
+): Account[] {
+  if (!activeHostname || accounts.length <= 1) return accounts;
+  const host = extractHostname(activeHostname) ?? activeHostname.toLowerCase();
+
+  return [...accounts].sort((a, b) => {
+    const aDef = isDefaultAccountForDomain(a, host);
+    const bDef = isDefaultAccountForDomain(b, host);
+    if (aDef !== bDef) return aDef ? -1 : 1;
+
+    const aUsed =
+      typeof a.lastUsedAt === 'number' && Number.isFinite(a.lastUsedAt) ? a.lastUsedAt : 0;
+    const bUsed =
+      typeof b.lastUsedAt === 'number' && Number.isFinite(b.lastUsedAt) ? b.lastUsedAt : 0;
+    if (aUsed !== bUsed) return bUsed - aUsed;
+
+    const aScore = scoreDomainMatch(a, host);
+    const bScore = scoreDomainMatch(b, host);
+    if (aScore !== bScore) return bScore - aScore;
+
+    return a.order - b.order;
+  });
+}
+
+/**
+ * Returns matching accounts for the active hostname, sorted by default account,
+ * MRU (lastUsedAt), match strength, then order.
  */
 export function getMatchingAccounts(accounts: Account[], activeHostname: string | null): Account[] {
   if (!activeHostname) return [];
-  return accounts
-    .map((account) => ({ account, score: scoreDomainMatch(account, activeHostname) }))
-    .filter((entry) => entry.score > 0)
-    .sort((a, b) => b.score - a.score || a.account.order - b.account.order)
-    .map((entry) => entry.account);
+  const matched = accounts.filter((account) => scoreDomainMatch(account, activeHostname) > 0);
+  return sortMatchedAccountsForDomain(matched, activeHostname);
 }

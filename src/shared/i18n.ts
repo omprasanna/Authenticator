@@ -1,4 +1,5 @@
 import {
+  isRtlLocale,
   resolveLocale,
   translateMessage,
   type MessageKey,
@@ -49,7 +50,9 @@ export function applyDocumentLanguage(
   titleKey?: MessageKey,
 ): void {
   if (typeof document === 'undefined') return;
-  document.documentElement.lang = getEffectiveLocale(pref);
+  const locale = getEffectiveLocale(pref);
+  document.documentElement.lang = locale.replace('_', '-');
+  document.documentElement.dir = isRtlLocale(locale) ? 'rtl' : 'ltr';
   if (titleKey) {
     document.title = t(titleKey, undefined, pref);
   }

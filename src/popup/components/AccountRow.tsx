@@ -15,6 +15,7 @@ import {
   PinIcon,
   QrIcon,
   RefreshIcon,
+  StarIcon,
   TrashIcon,
 } from '../../shared/Icons';
 
@@ -23,6 +24,7 @@ interface AccountRowProps {
   codeInfo?: GeneratedCodeInfo;
   faviconUrl?: string | null;
   matched?: boolean;
+  isDefaultDomain?: boolean;
   selected?: boolean;
   shortcutNumber?: number;
   copied: boolean;
@@ -34,11 +36,14 @@ interface AccountRowProps {
   canAutofill: boolean;
   autofillBlocked?: boolean;
   autofillBlockedTitle?: string;
+  smartExpiryRollover?: boolean;
   draggable?: boolean;
   isDragging?: boolean;
   isDragOver?: boolean;
   onCopy: (account: Account, code: string) => void;
   onAutofill: (account: Account, code: string) => void;
+  onAutofillNext?: (account: Account) => void;
+  onSetDefaultDomain?: (account: Account) => void;
   onToggleReveal?: (accountId: string) => void;
   onTogglePin: (account: Account) => void;
   onOpenRecovery: (account: Account) => void;
@@ -57,6 +62,7 @@ export function AccountRow({
   codeInfo,
   faviconUrl,
   matched = false,
+  isDefaultDomain = false,
   selected = false,
   shortcutNumber,
   copied,
@@ -68,11 +74,14 @@ export function AccountRow({
   canAutofill,
   autofillBlocked = false,
   autofillBlockedTitle,
+  smartExpiryRollover = false,
   draggable = false,
   isDragging = false,
   isDragOver = false,
   onCopy,
   onAutofill,
+  onAutofillNext,
+  onSetDefaultDomain,
   onToggleReveal,
   onTogglePin,
   onOpenRecovery,
@@ -104,6 +113,7 @@ export function AccountRow({
 
   const isUrgent = account.type !== 'hotp' && remaining <= 5;
   const isWarning = account.type !== 'hotp' && remaining > 5 && remaining <= 10;
+  const isExpiringSoon = account.type !== 'hotp' && remaining < 3 && Boolean(codeInfo?.nextCode);
 
   const radius = 10;
   const circumference = 2 * Math.PI * radius;
@@ -131,6 +141,29 @@ export function AccountRow({
 
   const toolButtons = (
     <>
+      {matched && onSetDefaultDomain && (
+        <button
+          type="button"
+          className={`btn-icon${isDefaultDomain ? ' active' : ''}`}
+          title={
+            isDefaultDomain
+              ? 'Default account for this domain'
+              : 'Set as primary/default account for this domain (Alt+Shift+A)'
+          }
+          aria-label={
+            isDefaultDomain
+              ? 'Default account for this domain'
+              : 'Set as default account for this domain'
+          }
+          onClick={() => {
+            setActionsOpen(false);
+            onSetDefaultDomain(account);
+          }}
+          style={isDefaultDomain ? { color: 'var(--accent)' } : undefined}
+        >
+          <StarIcon size={13} filled={isDefaultDomain} />
+        </button>
+      )}
       <button
         type="button"
         className="btn-icon"
@@ -235,6 +268,15 @@ export function AccountRow({
                   {account.issuer}
                 </span>
                 {account.pinned && <PinIcon size={10} className="compact-pin-mark" />}
+                {isDefaultDomain && (
+                  <span
+                    className="type-tag default-tag"
+                    title="Default account for this domain"
+                    style={{ fontSize: 9, padding: '1px 4px', backgroundColor: 'var(--accent)', color: '#fff' }}
+                  >
+                    DEFAULT
+                  </span>
+                )}
               </div>
               <div className="account-label" title={account.label}>
                 {account.label}
@@ -290,20 +332,42 @@ export function AccountRow({
               )}
 
               {canAutofill && (
-                <button
-                  type="button"
-                  className={`autofill-btn compact-fill-btn${matched && !autofillBlocked ? ' primary' : ''}${autofillBlocked ? ' blocked' : ''}`}
-                  disabled={autofillBlocked}
-                  title={
-                    autofillBlocked
-                      ? autofillBlockedTitle || 'Blocked by Strict Domain-Lock'
-                      : 'Fill code into current webpage (Shift+Enter or Alt+Shift+A)'
-                  }
-                  aria-label={`Fill ${account.issuer} code`}
-                  onClick={() => onAutofill(account, code)}
-                >
-                  <BoltIcon size={11} />
-                </button>
+                <>
+                  {isExpiringSoon && (
+                    <button
+                      type="button"
+                      className="autofill-btn compact-fill-btn primary"
+                      disabled={autofillBlocked}
+                      title={
+                        autofillBlocked
+                          ? autofillBlockedTitle || 'Blocked by Strict Domain-Lock'
+                          : 'Current code expiring (< 3s). Fill next code'
+                      }
+                      aria-label={`Fill next ${account.issuer} code`}
+                      onClick={() =>
+                        onAutofillNext
+                          ? onAutofillNext(account)
+                          : onAutofill(account, codeInfo!.nextCode!)
+                      }
+                    >
+                      <BoltIcon size={11} /> Next
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`autofill-btn compact-fill-btn${matched && !autofillBlocked && !isExpiringSoon ? ' primary' : ''}${autofillBlocked ? ' blocked' : ''}`}
+                    disabled={autofillBlocked}
+                    title={
+                      autofillBlocked
+                        ? autofillBlockedTitle || 'Blocked by Strict Domain-Lock'
+                        : 'Fill code into current webpage (Shift+Enter or Alt+Shift+A)'
+                    }
+                    aria-label={`Fill ${account.issuer} code`}
+                    onClick={() => onAutofill(account, code)}
+                  >
+                    <BoltIcon size={11} />
+                  </button>
+                </>
               )}
 
               {account.type === 'hotp' ? (
@@ -412,6 +476,15 @@ export function AccountRow({
                     LOCK
                   </span>
                 )}
+                {isDefaultDomain && (
+                  <span
+                    className="type-tag default-tag"
+                    title="Default account for this domain (Alt+Shift+A)"
+                    style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+                  >
+                    DEFAULT
+                  </span>
+                )}
                 {account.folder && (
                   <span className="type-tag folder-tag" title={account.folder}>
                     {account.folder}
@@ -486,20 +559,43 @@ export function AccountRow({
               )}
 
               {canAutofill && (
-                <button
-                  type="button"
-                  className={`autofill-btn${matched && !autofillBlocked ? ' primary' : ''}${autofillBlocked ? ' blocked' : ''}`}
-                  disabled={autofillBlocked}
-                  title={
-                    autofillBlocked
-                      ? autofillBlockedTitle || 'Blocked by Strict Domain-Lock'
-                      : 'Fill code into current webpage (Shift+Enter or Alt+Shift+A)'
-                  }
-                  onClick={() => onAutofill(account, code)}
-                >
-                  <BoltIcon size={11} />
-                  {t('fillBtn', undefined, language)}
-                </button>
+                <>
+                  {isExpiringSoon && (
+                    <button
+                      type="button"
+                      className="autofill-btn next-fill-btn primary"
+                      disabled={autofillBlocked}
+                      title={
+                        autofillBlocked
+                          ? autofillBlockedTitle || 'Blocked by Strict Domain-Lock'
+                          : 'Current code expiring (< 3s). Fill next code'
+                      }
+                      aria-label={`Fill next ${account.issuer} code`}
+                      onClick={() =>
+                        onAutofillNext
+                          ? onAutofillNext(account)
+                          : onAutofill(account, codeInfo!.nextCode!)
+                      }
+                    >
+                      <BoltIcon size={11} />
+                      Fill Next
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`autofill-btn${matched && !autofillBlocked && !isExpiringSoon ? ' primary' : ''}${autofillBlocked ? ' blocked' : ''}`}
+                    disabled={autofillBlocked}
+                    title={
+                      autofillBlocked
+                        ? autofillBlockedTitle || 'Blocked by Strict Domain-Lock'
+                        : 'Fill code into current webpage (Shift+Enter or Alt+Shift+A)'
+                    }
+                    onClick={() => onAutofill(account, code)}
+                  >
+                    <BoltIcon size={11} />
+                    {t('fillBtn', undefined, language)}
+                  </button>
+                </>
               )}
 
               {account.type === 'hotp' ? (

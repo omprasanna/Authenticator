@@ -1,0 +1,245 @@
+{
+  "extName": {
+    "message": "Authenticator"
+  },
+  "extDescription": {
+    "message": "تطبيق مصادقة ثنائية آمن يركز على الخصوصية مع مسح رموز QR وتشفير الخزنة والتعبئة التلقائية."
+  },
+  "actionTitle": {
+    "message": "Authenticator — رموز 2FA"
+  },
+  "cmdScanQr": {
+    "message": "مسح رمز QR في الصفحة الحالية"
+  },
+  "cmdAutofillOtp": {
+    "message": "تعبئة رمز 2FA تلقائيًا للموقع الحالي"
+  },
+  "menuScanQrImage": {
+    "message": "مسح رمز QR باستخدام Authenticator"
+  },
+  "menuFillOtp": {
+    "message": "تعبئة رمز 2FA"
+  },
+  "menuCopyOtp": {
+    "message": "نسخ رمز 2FA"
+  },
+  "scanBtn": {
+    "message": "مسح"
+  },
+  "addAccountTitle": {
+    "message": "إضافة حساب (رفع QR أو لصق أو يدوي)"
+  },
+  "privacyModeOn": {
+    "message": "تعطيل وضع الخصوصية (إظهار الرموز)"
+  },
+  "privacyModeOff": {
+    "message": "تفعيل وضع الخصوصية (إخفاء الرموز)"
+  },
+  "lockVault": {
+    "message": "قفل الخزنة"
+  },
+  "openSidePanel": {
+    "message": "فتح في اللوحة الجانبية"
+  },
+  "openSettings": {
+    "message": "فتح الإعدادات"
+  },
+  "searchPlaceholder": {
+    "message": "بحث عن حسابات أو نطاقات… (/)"
+  },
+  "compactViewOn": {
+    "message": "التبديل إلى العرض المريح"
+  },
+  "compactViewOff": {
+    "message": "التبديل إلى العرض المضغوط"
+  },
+  "allFilter": {
+    "message": "الكل ($1)"
+  },
+  "pinnedFilter": {
+    "message": "المثبتة"
+  },
+  "currentSite": {
+    "message": "الموقع الحالي"
+  },
+  "otherAccounts": {
+    "message": "حسابات أخرى"
+  },
+  "emptyTitle": {
+    "message": "لا توجد حسابات 2FA بعد"
+  },
+  "emptyDesc": {
+    "message": "امسح رمز QR مباشرة من أي صفحة ويب، أو ارفع صورة QR، أو أدخل المفتاح السري يدويًا."
+  },
+  "scanOnPage": {
+    "message": "مسح QR في الصفحة الحالية"
+  },
+  "uploadOrManual": {
+    "message": "رفع QR / إدخال يدوي"
+  },
+  "restoreFromSync": {
+    "message": "استعادة من مزامنة المتصفح"
+  },
+  "backupNow": {
+    "message": "نسخ احتياطي"
+  },
+  "snoozeLater": {
+    "message": "لاحقًا"
+  },
+  "encryptNudge": {
+    "message": "احمِ أسرار 2FA بعبارة مرور رئيسية"
+  },
+  "enableBtn": {
+    "message": "تفعيل"
+  },
+  "noSearchMatch": {
+    "message": "لا توجد حسابات تطابق \"$1\"."
+  },
+  "fillBtn": {
+    "message": "تعبئة"
+  },
+  "copiedLabel": {
+    "message": "تم النسخ"
+  },
+  "nextCodeLabel": {
+    "message": "التالي $1"
+  },
+  "pinAccount": {
+    "message": "تثبيت الحساب"
+  },
+  "unpinAccount": {
+    "message": "إلغاء تثبيت الحساب"
+  },
+  "showQr": {
+    "message": "عرض رمز QR"
+  },
+  "editAccount": {
+    "message": "تعديل الحساب"
+  },
+  "deleteAccount": {
+    "message": "حذف الحساب"
+  },
+  "accountActions": {
+    "message": "إجراءات الحساب"
+  },
+  "hideActions": {
+    "message": "إخفاء الإجراءات"
+  },
+  "vaultLockedTitle": {
+    "message": "الخزنة مقفلة"
+  },
+  "vaultLockedDesc": {
+    "message": "أدخل عبارة المرور الرئيسية لفك تشفير رموز 2FA."
+  },
+  "masterPassphrase": {
+    "message": "عبارة المرور الرئيسية"
+  },
+  "enterPassphrase": {
+    "message": "أدخل عبارة المرور"
+  },
+  "decrypting": {
+    "message": "جارٍ فك التشفير…"
+  },
+  "unlockVault": {
+    "message": "إلغاء قفل الخزنة"
+  },
+  "footerAesSynced": {
+    "message": "🔒 AES-256 · تمت المزامنة"
+  },
+  "footerAesEncrypted": {
+    "message": "🔒 مشفر بـ AES-256"
+  },
+  "footerLocalVault": {
+    "message": "خزنة محلية"
+  },
+  "trashLabel": {
+    "message": "سلة المهملات ($1)"
+  },
+  "backupAndSettings": {
+    "message": "النسخ الاحتياطي والإعدادات"
+  },
+  "clockOffsetBadge": {
+    "message": "الساعة $1"
+  },
+  "deleteModalTitle": {
+    "message": "نقل الحساب إلى سلة المهملات؟"
+  },
+  "cancelBtn": {
+    "message": "إلغاء"
+  },
+  "moveToTrash": {
+    "message": "نقل إلى سلة المهملات"
+  },
+  "optionsTitle": {
+    "message": "Authenticator — الخزنة والإعدادات"
+  },
+  "optionsSubtitle": {
+    "message": "مدير 2FA محلي ومفتوح المصدر 100% · بدون تتبع سحابي"
+  },
+  "badgeLocked": {
+    "message": "🔒 مشفر (مقفل)"
+  },
+  "badgeUnlocked": {
+    "message": "🔓 مشفر (مفتوح)"
+  },
+  "badgeLocal": {
+    "message": "محلي غير مشفر"
+  },
+  "navSecurity": {
+    "message": "الأمان والقفل"
+  },
+  "navBackup": {
+    "message": "النسخ الاحتياطي والترحيل"
+  },
+  "navAppearance": {
+    "message": "المظهر وتجربة الاستخدام"
+  },
+  "navAccounts": {
+    "message": "الحسابات ($1)"
+  },
+  "navHealth": {
+    "message": "صحة الخزنة"
+  },
+  "navTrash": {
+    "message": "سلة المهملات"
+  },
+  "languageTitle": {
+    "message": "اللغة"
+  },
+  "languageDesc": {
+    "message": "اختر لغة العرض للقوائم والنافذة المنبثقة والإعدادات."
+  },
+  "languageAuto": {
+    "message": "تلقائي (المتصفح)"
+  },
+  "appearanceTitle": {
+    "message": "تفضيلات المظهر والنافذة المنبثقة"
+  },
+  "appearanceDesc": {
+    "message": "اختر كيف يظهر Authenticator ويعمل في النافذة المنبثقة والإعدادات."
+  },
+  "themeSystem": {
+    "message": "النظام"
+  },
+  "themeDark": {
+    "message": "داكن"
+  },
+  "themeLight": {
+    "message": "فاتح"
+  },
+  "showNextCodeLabel": {
+    "message": "عرض معاينة الرمز التالي"
+  },
+  "privacyModeLabel": {
+    "message": "وضع الخصوصية (إخفاء الرموز)"
+  },
+  "compactModeLabel": {
+    "message": "عرض مضغوط"
+  },
+  "cachedIconsLabel": {
+    "message": "رموز المواقع المخزنة مؤقتًا ($1)"
+  },
+  "clearCacheBtn": {
+    "message": "مسح الذاكرة المؤقتة"
+  }
+}

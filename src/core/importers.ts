@@ -6,6 +6,7 @@ import { parseGoogleMigrationUri } from './google-migration';
 import { buildOtpAuthUri, parseOtpAuthUri, type ParsedOtpAccount } from './otpauth';
 import { sanitizeRecoveryCodes } from './recovery-codes';
 import { hexToBytes, scryptDeriveBytes } from './scrypt';
+import { decryptAccountShare, isEncryptedAccountShare } from './account-share';
 import type { Account, BackupFileV1, OtpAlgorithm, OtpType } from './types';
 
 export interface ImportResult {
@@ -70,19 +71,29 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
   if (!isValidBase32(secret)) return null;
 
   const rawType = String(obj.type ?? 'totp').toLowerCase();
-  const type: OtpType = rawType === 'hotp' ? 'hotp' : rawType === 'steam' ? 'steam' : 'totp';
+  const type: OtpType =
+    rawType === 'hotp'
+      ? 'hotp'
+      : rawType === 'steam'
+        ? 'steam'
+        : rawType === 'battlenet' || rawType === 'battle'
+          ? 'battlenet'
+          : rawType === 'yandex'
+            ? 'yandex'
+            : 'totp';
 
   const rawAlg = String(obj.algorithm ?? 'SHA-1').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const algorithm: OtpAlgorithm =
     rawAlg === 'SHA256' ? 'SHA-256' : rawAlg === 'SHA512' ? 'SHA-512' : 'SHA-1';
 
   const digitsRaw = Number(obj.digits);
+  const defaultDigits = type === 'steam' ? 5 : type === 'battlenet' || type === 'yandex' ? 8 : 6;
   const digits =
     type === 'steam'
       ? 5
       : Number.isFinite(digitsRaw) && digitsRaw >= 4 && digitsRaw <= 10
         ? Math.floor(digitsRaw)
-        : 6;
+        : defaultDigits;
 
   const periodRaw = Number(obj.period);
   const period =
@@ -116,6 +127,16 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
       ? Math.floor(obj.lastUsedAt)
       : undefined;
 
+  const defaultForDomains = Array.isArray(obj.defaultForDomains)
+    ? Array.from(
+        new Set(
+          obj.defaultForDomains
+            .map((d) => extractHostname(String(d)) ?? String(d).trim().toLowerCase())
+            .filter(Boolean),
+        ),
+      )
+    : [];
+
   return {
     id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : crypto.randomUUID(),
     type,
@@ -138,6 +159,8 @@ export function sanitizeAccount(raw: unknown, fallbackOrder = 0): Account | null
     ...(notes ? { notes } : {}),
     ...(color ? { color } : {}),
     ...(obj.strictDomainLock === true ? { strictDomainLock: true } : {}),
+    ...(typeof obj.autoSubmit === 'boolean' ? { autoSubmit: obj.autoSubmit } : {}),
+    ...(defaultForDomains.length > 0 ? { defaultForDomains } : {}),
     ...(lastUsedAt !== undefined ? { lastUsedAt } : {}),
   };
 }
@@ -213,18 +236,29 @@ function parseTotpFieldValue(
   const trimmed = rawValue.trim();
   if (!trimmed) return null;
 
+  let resolvedIssuer = defaults.issuer?.trim() || '';
+  let resolvedLabel = defaults.label?.trim() || '';
+  if (resolvedIssuer.includes(':') && (!resolvedLabel || resolvedLabel === resolvedIssuer)) {
+    const colonIdx = resolvedIssuer.indexOf(':');
+    const issPart = resolvedIssuer.slice(0, colonIdx).trim();
+    const lblPart = resolvedIssuer.slice(colonIdx + 1).trim();
+    if (issPart) resolvedIssuer = issPart;
+    if (lblPart) resolvedLabel = lblPart;
+  }
+
   const lower = trimmed.toLowerCase();
-  if (lower.startsWith('otpauth://')) {
+  if (lower.startsWith('otpauth://') || lower.startsWith('yaotp://')) {
     try {
       const parsed = parseOtpAuthUri(trimmed);
       const enteMeta = parseEnteCodeDisplay(trimmed);
       return createAccountFromParsed(
         {
           ...parsed,
-          issuer: parsed.issuer === 'Account' && defaults.issuer ? defaults.issuer : parsed.issuer,
+          issuer:
+            parsed.issuer === 'Account' && resolvedIssuer ? resolvedIssuer : parsed.issuer,
           label:
-            parsed.label === parsed.issuer && defaults.label
-              ? defaults.label
+            parsed.label === parsed.issuer && resolvedLabel
+              ? resolvedLabel
               : parsed.label,
         },
         {
@@ -242,12 +276,12 @@ function parseTotpFieldValue(
   if (lower.startsWith('steam://')) {
     const secret = normalizeBase32(trimmed.slice('steam://'.length));
     if (!isValidBase32(secret)) return null;
-    const issuer = defaults.issuer?.trim() || 'Steam';
+    const issuer = resolvedIssuer || 'Steam';
     return createAccountFromParsed(
       {
         type: 'steam',
         issuer,
-        label: defaults.label?.trim() || issuer,
+        label: resolvedLabel || issuer,
         secret,
         algorithm: 'SHA-1',
         digits: 5,
@@ -265,15 +299,31 @@ function parseTotpFieldValue(
 
   const secret = normalizeBase32(trimmed);
   if (!isValidBase32(secret)) return null;
-  const issuer = defaults.issuer?.trim() || 'Account';
+  const issuer = resolvedIssuer || 'Account';
+  const issuerLower = issuer.toLowerCase();
+
+  let type: OtpType = 'totp';
+  let digits = 6;
+  if (
+    issuerLower === 'battle.net' ||
+    issuerLower === 'blizzard' ||
+    issuerLower === 'battlenet'
+  ) {
+    type = 'battlenet';
+    digits = 8;
+  } else if (issuerLower === 'yandex' || issuerLower === 'яндекс') {
+    type = 'yandex';
+    digits = 8;
+  }
+
   return createAccountFromParsed(
     {
-      type: 'totp',
+      type,
       issuer,
-      label: defaults.label?.trim() || issuer,
+      label: resolvedLabel || issuer,
       secret,
       algorithm: 'SHA-1',
-      digits: 6,
+      digits,
       period: 30,
       counter: 0,
     },
@@ -325,8 +375,20 @@ function extractDomainsFromUrls(urls: string[]): string[] {
 }
 
 function parseAegisJson(json: Record<string, unknown>): Account[] {
-  const db = json.db as { entries?: Array<Record<string, unknown>> } | undefined;
+  const db = json.db as {
+    entries?: Array<Record<string, unknown>>;
+    groups?: Array<Record<string, unknown>>;
+  } | undefined;
   if (!db || !Array.isArray(db.entries)) return [];
+
+  const groupMap = new Map<string, string>();
+  if (Array.isArray(db.groups)) {
+    for (const grp of db.groups as Array<Record<string, unknown>>) {
+      const uuid = typeof grp.uuid === 'string' ? grp.uuid : '';
+      const name = typeof grp.name === 'string' ? grp.name.trim() : '';
+      if (uuid && name) groupMap.set(uuid, name);
+    }
+  }
 
   const results: Account[] = [];
   for (const entry of db.entries) {
@@ -341,6 +403,8 @@ function parseAegisJson(json: Record<string, unknown>): Account[] {
       rawAlgo === 'SHA256' ? 'SHA-256' : rawAlgo === 'SHA512' ? 'SHA-512' : 'SHA-1';
 
     const note = typeof entry.note === 'string' ? entry.note.trim() : '';
+    const rawGroup = typeof entry.group === 'string' ? entry.group : '';
+    const folder = groupMap.get(rawGroup) ?? (rawGroup && !rawGroup.includes('-') ? rawGroup : '');
 
     results.push({
       id: crypto.randomUUID(),
@@ -353,8 +417,8 @@ function parseAegisJson(json: Record<string, unknown>): Account[] {
       period: Number(info.period) || 30,
       counter: Number(info.counter) || 0,
       domains: [],
-      folder: '',
-      pinned: false,
+      folder,
+      pinned: Boolean(entry.favorite),
       order: results.length,
       createdAt: Date.now(),
       ...(note ? { notes: note } : {}),
@@ -743,16 +807,27 @@ function parseCsvImport(text: string): { accounts: Account[]; recognizedHeader: 
     'otp',
     '2fa',
     'secret',
+    'security key',
+    'secret key',
+    'verification code',
+    'verificationcode',
+    'key',
+    'seed',
   ]);
   if (totpCol === -1) {
     return { accounts: [], recognizedHeader: false };
   }
 
-  const issuerCol = findCol(['name', 'title', 'issuer', 'service']);
-  const labelCol = findCol(['login username', 'username', 'account', 'email', 'label']);
+  const issuerCol = findCol(['name', 'title', 'issuer', 'service', 'account name']);
+  const labelCol = findCol(['login username', 'username', 'account', 'email', 'label', 'user']);
   const urlCol = findCol(['login uri', 'url', 'website', 'urls', 'domain']);
   const folderCol = findCol(['folder', 'group', 'vault', 'category']);
   const notesCol = findCol(['notes', 'note']);
+  const typeCol = findCol(['type', 'otp type', 'token type']);
+  const periodCol = findCol(['interval', 'period', 'step', 'time step']);
+  const digitsCol = findCol(['digits', 'length', 'code length']);
+  const algCol = findCol(['algorithm', 'algo']);
+  const counterCol = findCol(['counter']);
 
   const accounts: Account[] = [];
   for (let r = 1; r < rows.length; r++) {
@@ -773,10 +848,157 @@ function parseCsvImport(text: string): { accounts: Account[]; recognizedHeader: 
       domains: extractDomainsFromUrls(urls),
       notes: notesCol >= 0 ? row[notesCol] : undefined,
     });
-    if (acc) accounts.push(acc);
+    if (!acc) continue;
+
+    if (typeCol >= 0 && row[typeCol]) {
+      const rawType = row[typeCol].trim().toLowerCase();
+      if (rawType === 'hotp') {
+        acc.type = 'hotp';
+      } else if (rawType === 'steam') {
+        acc.type = 'steam';
+        acc.digits = 5;
+      } else if (rawType === 'battlenet' || rawType === 'battle') {
+        acc.type = 'battlenet';
+        acc.digits = 8;
+      } else if (rawType === 'yandex') {
+        acc.type = 'yandex';
+        acc.digits = 8;
+      } else if (rawType === 'totp') {
+        acc.type = 'totp';
+      }
+    }
+
+    if (periodCol >= 0 && row[periodCol]) {
+      const p = Number(row[periodCol]);
+      if (Number.isFinite(p) && p >= 5 && p <= 300) acc.period = Math.floor(p);
+    }
+
+    if (digitsCol >= 0 && row[digitsCol]) {
+      const d = Number(row[digitsCol]);
+      if (Number.isFinite(d) && d >= 4 && d <= 10) acc.digits = Math.floor(d);
+    }
+
+    if (algCol >= 0 && row[algCol]) {
+      const alg = row[algCol].toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (alg.includes('SHA256')) acc.algorithm = 'SHA-256';
+      else if (alg.includes('SHA512')) acc.algorithm = 'SHA-512';
+      else if (alg.includes('SHA1')) acc.algorithm = 'SHA-1';
+    }
+
+    if (counterCol >= 0 && row[counterCol]) {
+      const c = Number(row[counterCol]);
+      if (Number.isFinite(c) && c >= 0) acc.counter = Math.floor(c);
+    }
+
+    accounts.push(acc);
   }
 
   return { accounts, recognizedHeader: true };
+}
+
+function parseMicrosoftAuthenticatorJson(json: Record<string, unknown>): Account[] {
+  const accountsRaw = (json.Accounts || json.accounts) as Array<Record<string, unknown>> | undefined;
+  if (!Array.isArray(accountsRaw)) return [];
+
+  const results: Account[] = [];
+  for (const item of accountsRaw) {
+    if (!item || typeof item !== 'object') continue;
+    const rawSecret = String(
+      item.SecretKey ??
+        item.secretKey ??
+        item.Secret ??
+        item.secret ??
+        item['Security key'] ??
+        item['Secret key'] ??
+        item.Key ??
+        item.key ??
+        '',
+    );
+    const secret = normalizeBase32(rawSecret);
+    if (!isValidBase32(secret)) continue;
+
+    let rawIssuer = String(
+      item.Issuer ?? item.issuer ?? item.Name ?? item.name ?? item['Account name'] ?? '',
+    ).trim();
+    let rawLabel = String(
+      item.Account ??
+        item.account ??
+        item.Username ??
+        item.username ??
+        item.Label ??
+        item.label ??
+        '',
+    ).trim();
+
+    if (rawIssuer.includes(':') && (!rawLabel || rawLabel === rawIssuer)) {
+      const colonIdx = rawIssuer.indexOf(':');
+      const issPart = rawIssuer.slice(0, colonIdx).trim();
+      const lblPart = rawIssuer.slice(colonIdx + 1).trim();
+      if (issPart) rawIssuer = issPart;
+      if (lblPart) rawLabel = lblPart;
+    }
+
+    const issuer = rawIssuer || 'Account';
+    const label = rawLabel || issuer;
+
+    const rawType = String(item.Type ?? item.type ?? 'TOTP').toLowerCase();
+    const type: OtpType =
+      rawType === 'hotp'
+        ? 'hotp'
+        : rawType === 'steam'
+          ? 'steam'
+          : rawType === 'battlenet' || rawType === 'battle'
+            ? 'battlenet'
+            : rawType === 'yandex'
+              ? 'yandex'
+              : 'totp';
+
+    const rawAlgo = String(item.Algorithm ?? item.algorithm ?? 'SHA1')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    const algorithm: OtpAlgorithm =
+      rawAlgo === 'SHA256' ? 'SHA-256' : rawAlgo === 'SHA512' ? 'SHA-512' : 'SHA-1';
+
+    const digitsRaw = Number(item.Digits ?? item.digits);
+    const defaultDigits =
+      type === 'steam' ? 5 : type === 'battlenet' || type === 'yandex' ? 8 : 6;
+    const digits =
+      type === 'steam'
+        ? 5
+        : Number.isFinite(digitsRaw) && digitsRaw >= 4 && digitsRaw <= 10
+          ? Math.floor(digitsRaw)
+          : defaultDigits;
+
+    const periodRaw = Number(
+      item.Interval ?? item.interval ?? item.Period ?? item.period,
+    );
+    const period =
+      Number.isFinite(periodRaw) && periodRaw >= 5 && periodRaw <= 300
+        ? Math.floor(periodRaw)
+        : 30;
+
+    const counterRaw = Number(item.Counter ?? item.counter);
+    const counter = Number.isFinite(counterRaw) && counterRaw >= 0 ? Math.floor(counterRaw) : 0;
+
+    results.push({
+      id: crypto.randomUUID(),
+      type,
+      issuer,
+      label,
+      secret,
+      algorithm,
+      digits,
+      period,
+      counter,
+      domains: [],
+      folder: '',
+      pinned: false,
+      order: results.length,
+      createdAt: Date.now(),
+    });
+  }
+
+  return results;
 }
 
 function safeFromCodePoint(raw: string, radix: number): string {
@@ -870,6 +1092,12 @@ export async function parseImportText(
     return { accounts: [], errors: ['Import content is empty'] };
   }
 
+  // 0. One-time encrypted account share (URI, text snippet, or JSON)
+  if (isEncryptedAccountShare(trimmed)) {
+    const acc = await decryptAccountShare(trimmed, password);
+    return { accounts: [acc], errors: [] };
+  }
+
   // 1. JSON formats
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     let parsed: unknown;
@@ -953,6 +1181,23 @@ export async function parseImportText(
         }
       }
 
+      if (
+        Array.isArray(obj.Accounts) ||
+        (obj.authenticator === 'microsoft' && Array.isArray(obj.accounts)) ||
+        (Array.isArray(obj.accounts) &&
+          obj.accounts.some(
+            (a) =>
+              a &&
+              typeof a === 'object' &&
+              ('SecretKey' in (a as Record<string, unknown>) ||
+                'secretKey' in (a as Record<string, unknown>) ||
+                'Security key' in (a as Record<string, unknown>)),
+          ))
+      ) {
+        const accounts = parseMicrosoftAuthenticatorJson(obj);
+        if (accounts.length > 0) return { accounts, errors: [] };
+      }
+
       if ('kdfParams' in obj && 'encryptedData' in obj) {
         return {
           accounts: [],
@@ -961,6 +1206,9 @@ export async function parseImportText(
           ],
         };
       }
+    } else if (Array.isArray(parsed)) {
+      const accounts = parseMicrosoftAuthenticatorJson({ accounts: parsed });
+      if (accounts.length > 0) return { accounts, errors: [] };
     }
 
     return { accounts: [], errors: ['Unsupported JSON backup schema'] };
@@ -975,11 +1223,12 @@ export async function parseImportText(
     };
   }
 
-  // 3. CSV format (Bitwarden, 1Password, KeePassXC, generic TOTP CSV)
+  // 3. CSV format (Bitwarden, 1Password, KeePassXC, Apple Passwords, Microsoft Authenticator, generic TOTP CSV)
   const firstLine = trimmed.split(/\r?\n/, 1)[0] ?? '';
   if (
     !firstLine.toLowerCase().startsWith('otpauth://') &&
     !firstLine.toLowerCase().startsWith('otpauth-migration://') &&
+    !firstLine.toLowerCase().startsWith('yaotp://') &&
     firstLine.includes(',')
   ) {
     const csvRes = parseCsvImport(trimmed);
@@ -994,7 +1243,7 @@ export async function parseImportText(
     }
   }
 
-  // 4. Line-by-line URI parsing (otpauth:// including Ente Auth metadata, and otpauth-migration://)
+  // 4. Line-by-line URI parsing (otpauth://, yaotp:// including Ente Auth metadata, and otpauth-migration://)
   const lines = trimmed
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -1010,7 +1259,10 @@ export async function parseImportText(
         for (const p of parsedList) {
           accounts.push(createAccountFromParsed(p));
         }
-      } else if (line.toLowerCase().startsWith('otpauth://')) {
+      } else if (
+        line.toLowerCase().startsWith('otpauth://') ||
+        line.toLowerCase().startsWith('yaotp://')
+      ) {
         const parsed = parseOtpAuthUri(line);
         const enteMeta = parseEnteCodeDisplay(line);
         accounts.push(
@@ -1031,9 +1283,11 @@ export async function parseImportText(
   return { accounts, errors };
 }
 
-/**
- * Exports accounts as newline-separated otpauth:// URIs.
- */
-export function exportPlaintextUris(accounts: Account[]): string {
-  return accounts.map((acc) => buildOtpAuthUri(acc)).join('\n') + '\n';
-}
+export {
+  export2FasJson,
+  exportAegisJson,
+  exportBitwardenJson,
+  exportKeepassxcCsv,
+  exportPlaintextUris,
+} from './exporters';
+

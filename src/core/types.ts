@@ -1,4 +1,4 @@
-export type OtpType = 'totp' | 'hotp' | 'steam';
+export type OtpType = 'totp' | 'hotp' | 'steam' | 'battlenet' | 'yandex';
 
 export type OtpAlgorithm = 'SHA-1' | 'SHA-256' | 'SHA-512';
 
@@ -38,11 +38,28 @@ export interface Account {
   strictDomainLock?: boolean;
   /** Timestamp (ms) when this account's code was last copied, autofilled, or incremented */
   lastUsedAt?: number;
+  /** Optional per-account override to auto-submit the 2FA form after autofill */
+  autoSubmit?: boolean;
+  /** Specific hostnames where this account is the primary/default for Alt+Shift+A */
+  defaultForDomains?: string[];
 }
 
 export type ThemePreference = 'system' | 'dark' | 'light';
 
-export type SupportedLocale = 'en' | 'es' | 'fr' | 'de' | 'hi' | 'ja';
+export type SupportedLocale =
+  | 'en'
+  | 'es'
+  | 'fr'
+  | 'de'
+  | 'hi'
+  | 'ja'
+  | 'pt_BR'
+  | 'zh_CN'
+  | 'ko'
+  | 'tr'
+  | 'pl'
+  | 'id'
+  | 'ar';
 
 export type LanguagePreference = 'auto' | SupportedLocale;
 
@@ -70,6 +87,10 @@ export interface Settings {
   phishingGuardEnabled: boolean;
   /** Block Alt+Shift+A and one-click Fill on unmatched domains across all accounts */
   strictDomainLock: boolean;
+  /** Automatically copy or autofill next code when < 3s remain */
+  smartExpiryRollover: boolean;
+  /** Automatically submit the 2FA form right after autofill */
+  autoSubmitAfterAutofill: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -85,6 +106,8 @@ export const DEFAULT_SETTINGS: Settings = {
   language: 'auto',
   phishingGuardEnabled: true,
   strictDomainLock: false,
+  smartExpiryRollover: false,
+  autoSubmitAfterAutofill: false,
 };
 
 export interface SyncEnvelopeMeta {
@@ -104,6 +127,15 @@ export interface SyncStatus {
   lastRevisionId: string | null;
   lastError: string | null;
   bytesUsed: number;
+}
+
+export interface LocalSyncFolderMeta {
+  enabled: boolean;
+  autoBackup: boolean;
+  folderName: string;
+  lastBackupAt: number | null;
+  lastError: string | null;
+  lastFilename: string | null;
 }
 
 export interface BackupMeta {

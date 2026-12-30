@@ -5,6 +5,7 @@ import {
   canAutofillAccountOnHost,
   extractHostname,
   getMatchingAccounts,
+  isDefaultAccountForDomain,
   isStrictDomainLocked,
   matchesStrictDomain,
   scoreDomainMatch,
@@ -17,7 +18,8 @@ import {
 } from '../core/favicon-cache';
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { resolvePopupShortcut, stepSelectionIndex } from '../core/keyboard-nav';
-import { generateAccountCode, type GeneratedCodeInfo } from '../core/otp';
+import { generateAccountCode, shouldRolloverCode, type GeneratedCodeInfo } from '../core/otp';
+import { shouldAutoSubmit } from '../core/autofill-engine';
 import { assessActivePageSecurity } from '../core/phishing-guard';
 import { formatTimeOffset } from '../core/vault-health';
 import { PASSKEY_UNLOCK_KEY } from '../core/passkey-unlock';
@@ -332,7 +334,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
             const info = await generateAccountCode(
               acc,
               now,
-              settings.showNextCode,
+              settings.showNextCode || settings.smartExpiryRollover,
               settings.timeOffsetSeconds,
             );
             return [acc.id, info] as const;
@@ -363,7 +365,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [accounts, locked, settings.showNextCode, settings.timeOffsetSeconds]);
+  }, [accounts, locked, settings.showNextCode, settings.smartExpiryRollover, settings.timeOffsetSeconds]);
 
   // Keyboard shortcut: "/" focuses search (replaced with full nav handler below)
   const folders = useMemo(() => {
@@ -587,7 +589,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
     );
   }
 
-  async function executeCopy(account: Account, code: string): Promise<void> {
+  async function executeCopy(account: Account, code: string, isRollover = false): Promise<void> {
     try {
       await navigator.clipboard.writeText(code);
       void scheduleClipboardAutoClear(
@@ -602,35 +604,65 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
       setTimeout(() => {
         setCopiedId((curr) => (curr === account.id ? null : curr));
       }, 1500);
+      if (isRollover) {
+        flashStatus(`Copied next code for ${account.issuer} (current expiring)`);
+      }
     } catch {
       flashStatus('Clipboard copy failed');
     }
   }
 
-  async function handleCopy(account: Account, code: string): Promise<void> {
+  async function handleCopy(account: Account, code: string, forceNext = false): Promise<void> {
+    const info = codes[account.id];
+    const isRollover =
+      forceNext ||
+      Boolean(
+        settings.smartExpiryRollover &&
+          shouldRolloverCode(account, info?.remainingSeconds ?? 30, true),
+      );
+    const effectiveCode = isRollover && info?.nextCode ? info.nextCode : code;
+
     if (shouldConfirmRiskyAction('copy')) {
-      setPendingRiskyAction({ kind: 'copy', account, code });
+      setPendingRiskyAction({ kind: 'copy', account, code: effectiveCode });
       return;
     }
-    await executeCopy(account, code);
+    await executeCopy(account, effectiveCode, isRollover);
   }
 
-  async function executeAutofill(account: Account, code: string): Promise<void> {
+  async function executeAutofill(account: Account, code: string, isRollover = false): Promise<void> {
     if (activeTabId === null) return;
     if (encrypted && !locked) {
       await touchVaultActivity({ force: true });
     }
     try {
       const strictLocked = isStrictDomainLocked(account, settings.strictDomainLock);
+      const autofillAllowed = canAutofillAccountOnHost(
+        account,
+        activeHostname,
+        settings.strictDomainLock,
+      ).allowed;
+      const canAutoSubmit = shouldAutoSubmit({
+        account,
+        settings,
+        isPhishingWarning: !domainSecurity.safe,
+        isDomainBlocked: !autofillAllowed,
+      });
+
       const res = await autofillCodeInTab(activeTabId, code, {
         allowHost: strictLocked
           ? (host) => matchesStrictDomain(account, host)
           : undefined,
+        autoSubmit: canAutoSubmit,
       });
 
       if (res.filled) {
         await recordAccountUsage(account.id).catch(() => {});
-        flashStatus(`Filled ${account.issuer} code`);
+        const submitSuffix = res.submitted ? ' & submitted form' : '';
+        flashStatus(
+          isRollover
+            ? `Filled next ${account.issuer} code${submitSuffix} (expiring soon)`
+            : `Filled ${account.issuer} code${submitSuffix}`,
+        );
         if (surface === 'popup') {
           setTimeout(() => window.close(), 450);
         }
@@ -644,7 +676,9 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
         flashStatus(
           surface === 'sidepanel'
             ? 'Code copied — press Alt+Shift+A or right-click to autofill from Side Panel'
-            : 'No OTP box found — code copied to clipboard',
+            : isRollover
+              ? 'No OTP box found — copied next code'
+              : 'No OTP box found — code copied to clipboard',
         );
       }
     } catch {
@@ -662,7 +696,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
     }
   }
 
-  async function handleAutofill(account: Account, code: string): Promise<void> {
+  async function handleAutofill(account: Account, code: string, forceNext = false): Promise<void> {
     const check = canAutofillAccountOnHost(account, activeHostname, settings.strictDomainLock);
     if (!check.allowed && check.reason === 'strict_domain_lock') {
       flashStatus(
@@ -670,16 +704,60 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
       );
       return;
     }
+
+    const info = codes[account.id];
+    const isRollover =
+      forceNext ||
+      Boolean(
+        settings.smartExpiryRollover &&
+          shouldRolloverCode(account, info?.remainingSeconds ?? 30, true),
+      );
+    const effectiveCode = isRollover && info?.nextCode ? info.nextCode : code;
+
     if (shouldConfirmRiskyAction('autofill')) {
-      setPendingRiskyAction({ kind: 'autofill', account, code });
+      setPendingRiskyAction({ kind: 'autofill', account, code: effectiveCode });
       return;
     }
-    await executeAutofill(account, code);
+    await executeAutofill(account, effectiveCode, isRollover);
   }
 
   async function handleTogglePin(account: Account): Promise<void> {
     await updateAccounts((latest) =>
       latest.map((a) => (a.id === account.id ? { ...a, pinned: !a.pinned } : a)),
+    );
+  }
+
+  async function handleSetDefaultDomain(account: Account): Promise<void> {
+    if (!activeHostname) return;
+    const host = activeHostname.toLowerCase();
+    const isCurrentlyDefault = isDefaultAccountForDomain(account, host);
+
+    await updateAccounts((latest) =>
+      latest.map((a) => {
+        const currentDefaults = (a.defaultForDomains ?? []).filter((d) => d.toLowerCase() !== host);
+        if (a.id === account.id) {
+          if (isCurrentlyDefault) {
+            return {
+              ...a,
+              defaultForDomains: currentDefaults.length > 0 ? currentDefaults : undefined,
+            };
+          }
+          return {
+            ...a,
+            defaultForDomains: [...currentDefaults, host],
+          };
+        }
+        return {
+          ...a,
+          defaultForDomains: currentDefaults.length > 0 ? currentDefaults : undefined,
+        };
+      }),
+    );
+
+    flashStatus(
+      isCurrentlyDefault
+        ? `Removed default for ${activeHostname}`
+        : `Set ${account.issuer} as default for ${activeHostname} (Alt+Shift+A)`,
     );
   }
 
@@ -1236,6 +1314,8 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                         codeInfo={codes[acc.id]}
                         faviconUrl={resolveFaviconForAccount(acc, faviconCache)}
                         matched
+                        isDefaultDomain={isDefaultAccountForDomain(acc, activeHostname)}
+                        onSetDefaultDomain={(a) => void handleSetDefaultDomain(a)}
                         selected={selectedIndex === idx}
                         shortcutNumber={idx < 9 ? idx + 1 : undefined}
                         copied={copiedId === acc.id}
@@ -1251,8 +1331,10 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                             ? `Blocked by Strict Domain-Lock on ${activeHostname || 'this site'}`
                             : undefined
                         }
+                        smartExpiryRollover={settings.smartExpiryRollover}
                         onCopy={(a, c) => void handleCopy(a, c)}
                         onAutofill={(a, c) => void handleAutofill(a, c)}
+                        onAutofillNext={(a) => void handleAutofill(a, '', true)}
                         onToggleReveal={handleToggleReveal}
                         onTogglePin={(a) => void handleTogglePin(a)}
                         onOpenRecovery={(a) => setRecoveryAccountId(a.id)}
@@ -1303,11 +1385,13 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                             ? `Blocked by Strict Domain-Lock on ${activeHostname || 'this site'}`
                             : undefined
                         }
+                        smartExpiryRollover={settings.smartExpiryRollover}
                         draggable={canReorder}
                         isDragging={dragId === acc.id}
                         isDragOver={dragOverId === acc.id && dragId !== acc.id}
                         onCopy={(a, c) => void handleCopy(a, c)}
                         onAutofill={(a, c) => void handleAutofill(a, c)}
+                        onAutofillNext={(a) => void handleAutofill(a, '', true)}
                         onToggleReveal={handleToggleReveal}
                         onTogglePin={(a) => void handleTogglePin(a)}
                         onOpenRecovery={(a) => setRecoveryAccountId(a.id)}

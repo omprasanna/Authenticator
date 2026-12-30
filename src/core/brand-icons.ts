@@ -373,6 +373,26 @@ export const BRAND_ICONS: readonly BrandDefinition[] = [
       'M4.5 3h16v11l-4 4h-4l-2.5 2.5H7.5V18h-3V3Zm2 2v11h3v2.5l2.5-2.5h4l2.5-2.5V5h-12Zm4.5 2.5h1.8V12H11V7.5Zm4 0h1.8V12H15V7.5Z',
     ],
   },
+  {
+    id: 'battlenet',
+    name: 'Battle.net',
+    color: '#0e86ca',
+    keywords: ['battlenet', 'battle.net', 'blizzard'],
+    domains: ['battle.net', 'blizzard.com'],
+    paths: [
+      'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2Zm0 3c1.93 0 3.68.78 4.95 2.05l-2.12 2.12A4 4 0 0 0 12 8c-2.21 0-4 1.79-4 4 0 1.05.4 2 1.05 2.71l-2.12 2.12A6.98 6.98 0 0 1 5 12c0-3.87 3.13-7 7-7Zm4.95 11.95A6.98 6.98 0 0 1 12 19c-1.93 0-3.68-.78-4.95-2.05l2.12-2.12A4 4 0 0 0 12 16c2.21 0 4-1.79 4-4 0-1.05-.4-2-1.05-2.71l2.12-2.12c1.27 1.27 2.05 3.02 2.05 4.95 0 1.93-.78 3.68-2.05 4.95Z',
+    ],
+  },
+  {
+    id: 'yandex',
+    name: 'Yandex',
+    color: '#fc3f1d',
+    keywords: ['yandex', 'яндекс', 'yaotp'],
+    domains: ['yandex.ru', 'yandex.com', 'ya.ru'],
+    paths: [
+      'M13.5 2.5h2.2v19H12.6v-6.3h-1.6l-3.3 6.3H4.4l3.8-7.1c-2.4-1.1-3.6-2.9-3.6-5.4 0-3.8 2.6-6.5 8.9-6.5ZM12.6 5.2h-3.3c-3.6 0-5.1 1.4-5.1 3.9 0 2.2 1.2 3.6 4.3 3.6h4.1V5.2Z',
+    ],
+  },
 ];
 
 function matchDomain(accountDomains: string[], brandDomains?: readonly string[]): boolean {
@@ -423,6 +443,12 @@ export function resolveBrandForAccount(
 
   if (account.type === 'steam') {
     return BRAND_ICONS.find((b) => b.id === 'steam') ?? null;
+  }
+  if (account.type === 'battlenet') {
+    return BRAND_ICONS.find((b) => b.id === 'battlenet') ?? null;
+  }
+  if (account.type === 'yandex') {
+    return BRAND_ICONS.find((b) => b.id === 'yandex') ?? null;
   }
 
   return null;

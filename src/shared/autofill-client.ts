@@ -18,8 +18,9 @@ export async function autofillCodeInTab(
   options?: {
     preferredFrameId?: number;
     allowHost?: (hostname: string) => boolean;
+    autoSubmit?: boolean;
   },
-): Promise<{ filled: boolean; mode?: 'single' | 'split'; frameId?: number }> {
+): Promise<{ filled: boolean; mode?: 'single' | 'split'; frameId?: number; submitted?: boolean }> {
   if (typeof options?.preferredFrameId === 'number' && Number.isFinite(options.preferredFrameId)) {
     const preferredFrameId = options.preferredFrameId;
     try {
@@ -39,12 +40,21 @@ export async function autofillCodeInTab(
       if (canFillPreferred) {
         const fillRes = (await ext.tabs.sendMessage(
           tabId,
-          { type: 'AUTH_AUTOFILL_CODE', code },
+          {
+            type: 'AUTH_AUTOFILL_CODE',
+            code,
+            ...(options.autoSubmit ? { autoSubmit: true } : {}),
+          },
           { frameId: preferredFrameId },
         )) as OtpFillResult | undefined;
 
         if (fillRes?.filled) {
-          return { filled: true, mode: fillRes.mode, frameId: preferredFrameId };
+          return {
+            filled: true,
+            mode: fillRes.mode,
+            frameId: preferredFrameId,
+            ...(fillRes.submitted !== undefined ? { submitted: fillRes.submitted } : {}),
+          };
         }
       }
     } catch {
@@ -104,12 +114,21 @@ export async function autofillCodeInTab(
     try {
       const fillRes = (await ext.tabs.sendMessage(
         tabId,
-        { type: 'AUTH_AUTOFILL_CODE', code },
+        {
+          type: 'AUTH_AUTOFILL_CODE',
+          code,
+          ...(options?.autoSubmit ? { autoSubmit: true } : {}),
+        },
         { frameId: candidate.frameId },
       )) as OtpFillResult | undefined;
 
       if (fillRes?.filled) {
-        return { filled: true, mode: fillRes.mode, frameId: candidate.frameId };
+        return {
+          filled: true,
+          mode: fillRes.mode,
+          frameId: candidate.frameId,
+          ...(fillRes.submitted !== undefined ? { submitted: fillRes.submitted } : {}),
+        };
       }
     } catch {
       // Frame may have navigated or detached between probe and fill — try next ranked frame

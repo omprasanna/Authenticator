@@ -31,6 +31,12 @@ import {
   mergeImportedAccounts,
   parseImportText,
 } from '../core/importers';
+import {
+  export2FasJson,
+  exportAegisJson,
+  exportBitwardenJson,
+  exportKeepassxcCsv,
+} from '../core/exporters';
 import { decodeQrFromBlob, parseScannedQrPayload } from '../core/qr-decode';
 import {
   PASSKEY_UNLOCK_KEY,
@@ -64,7 +70,16 @@ import {
   type SyncStatus,
   type ThemePreference,
   type TrashedAccount,
+  type LocalSyncFolderMeta,
 } from '../core/types';
+import {
+  DEFAULT_LOCAL_SYNC_META,
+  getStoredDirectoryHandle,
+  isFileSystemAccessSupported,
+  removeStoredDirectoryHandle,
+  storeDirectoryHandle,
+  verifyDirectoryPermission,
+} from '../core/local-sync-folder';
 import { AccountAvatar } from '../shared/AccountAvatar';
 import { ext, sendRuntimeMessage } from '../shared/browser';
 import { clearFaviconCache, loadFaviconCache } from '../shared/favicon-store';
@@ -72,6 +87,7 @@ import { applyDocumentLanguage, t } from '../shared/i18n';
 import { checkPasskeyPrfAvailability } from '../shared/webauthn-prf';
 import {
   FingerprintIcon,
+  FolderIcon,
   HeartPulseIcon,
   LockIcon,
   PrinterIcon,
@@ -97,6 +113,7 @@ import {
   enablePasskeyUnlock,
   enableVaultEncryption,
   getBackupMeta,
+  getLocalSyncMeta,
   getPasskeyUnlockConfig,
   getSyncStatus,
   inspectRemoteSyncVault,
@@ -111,7 +128,9 @@ import {
   restoreTrashedAccount,
   restoreTrashedAccounts,
   saveSettings,
+  setLocalSyncMeta,
   touchVaultActivity,
+  triggerLocalFolderSnapshot,
   unlockVault,
   unlockVaultWithPasskey,
   wipeVault,
@@ -213,17 +232,26 @@ export function OptionsApp() {
   const [importPass, setImportPass] = useState('');
   const [needsImportPass, setNeedsImportPass] = useState(false);
 
+  // Local sync folder state
+  const [localSyncMeta, setLocalSyncMetaState] = useState<LocalSyncFolderMeta>(DEFAULT_LOCAL_SYNC_META);
+  const [localSyncSupported, setLocalSyncSupported] = useState(false);
+  const [localSyncHasHandle, setLocalSyncHasHandle] = useState(false);
+  const [localSyncPermissionGranted, setLocalSyncPermissionGranted] = useState(false);
+  const [localSyncBusy, setLocalSyncBusy] = useState(false);
+  const [localSyncPassword, setLocalSyncPassword] = useState('');
+
   // Wipe confirmation
   const [wipeConfirm, setWipeConfirm] = useState('');
 
   const refresh = useCallback(async () => {
-    const [state, status, remote, cache, passkey, avail] = await Promise.all([
+    const [state, status, remote, cache, passkey, avail, lsMeta] = await Promise.all([
       loadVaultState(),
       getSyncStatus(),
       inspectRemoteSyncVault(),
       loadFaviconCache(),
       getPasskeyUnlockConfig(),
       checkPasskeyPrfAvailability(),
+      getLocalSyncMeta(),
     ]);
     setEncrypted(state.encrypted);
     setLocked(state.locked);
@@ -236,6 +264,27 @@ export function OptionsApp() {
     setFaviconCache(cache);
     setPasskeyConfig(state.encrypted ? passkey : null);
     setPasskeyAvail(avail);
+    setLocalSyncMetaState(lsMeta);
+
+    const supported = isFileSystemAccessSupported();
+    setLocalSyncSupported(supported);
+    if (supported) {
+      try {
+        const handle = await getStoredDirectoryHandle();
+        if (handle) {
+          setLocalSyncHasHandle(true);
+          const granted = await verifyDirectoryPermission(handle, false);
+          setLocalSyncPermissionGranted(granted);
+        } else {
+          setLocalSyncHasHandle(false);
+          setLocalSyncPermissionGranted(false);
+        }
+      } catch {
+        setLocalSyncHasHandle(false);
+        setLocalSyncPermissionGranted(false);
+      }
+    }
+
     applyTheme(state.settings.theme);
     applyDocumentLanguage(state.settings.language, 'optionsTitle');
     setLoading(false);
@@ -624,6 +673,179 @@ export function OptionsApp() {
       type: 'warning',
       text: `Exported ${exportAccounts.length} unencrypted otpauth:// URI(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''}. Store this file securely and delete it when done.`,
     });
+  }
+
+  async function handleExportAegis(): Promise<void> {
+    if (exportAccounts.length === 0) {
+      setNotice({ type: 'warning', text: 'Select at least one account to export.' });
+      return;
+    }
+    const content = exportAegisJson(exportAccounts);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(
+      buildExportFilename('aegis-backup', 'json', exportScope, stamp),
+      content,
+      'application/json',
+    );
+    if (isFullExport) {
+      const meta = await recordVaultBackup();
+      setBackupMeta(meta);
+    }
+    setNotice({
+      type: 'warning',
+      text: `Exported ${exportAccounts.length} account(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''} to Aegis JSON. Store this file securely and delete it when done.`,
+    });
+  }
+
+  async function handleExport2Fas(): Promise<void> {
+    if (exportAccounts.length === 0) {
+      setNotice({ type: 'warning', text: 'Select at least one account to export.' });
+      return;
+    }
+    const content = export2FasJson(exportAccounts);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(
+      buildExportFilename('2fas-backup', '2fas', exportScope, stamp),
+      content,
+      'application/json',
+    );
+    if (isFullExport) {
+      const meta = await recordVaultBackup();
+      setBackupMeta(meta);
+    }
+    setNotice({
+      type: 'warning',
+      text: `Exported ${exportAccounts.length} account(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''} to 2FAS format. Store this file securely and delete it when done.`,
+    });
+  }
+
+  async function handleExportBitwarden(): Promise<void> {
+    if (exportAccounts.length === 0) {
+      setNotice({ type: 'warning', text: 'Select at least one account to export.' });
+      return;
+    }
+    const content = exportBitwardenJson(exportAccounts);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(
+      buildExportFilename('bitwarden-export', 'json', exportScope, stamp),
+      content,
+      'application/json',
+    );
+    if (isFullExport) {
+      const meta = await recordVaultBackup();
+      setBackupMeta(meta);
+    }
+    setNotice({
+      type: 'warning',
+      text: `Exported ${exportAccounts.length} account(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''} to Bitwarden JSON. Store this file securely and delete it when done.`,
+    });
+  }
+
+  async function handleExportKeepassxc(): Promise<void> {
+    if (exportAccounts.length === 0) {
+      setNotice({ type: 'warning', text: 'Select at least one account to export.' });
+      return;
+    }
+    const content = exportKeepassxcCsv(exportAccounts);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadTextFile(
+      buildExportFilename('keepassxc-export', 'csv', exportScope, stamp),
+      content,
+      'text/csv',
+    );
+    if (isFullExport) {
+      const meta = await recordVaultBackup();
+      setBackupMeta(meta);
+    }
+    setNotice({
+      type: 'warning',
+      text: `Exported ${exportAccounts.length} account(s)${exportScopeLabel ? ` (${exportScopeLabel})` : ''} to KeePassXC CSV. Store this file securely and delete it when done.`,
+    });
+  }
+
+  async function handleChooseFolder(): Promise<void> {
+    setNotice(null);
+    try {
+      if (typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker !== 'function') {
+        throw new Error('File System Access API is not supported in this browser.');
+      }
+      const picker = (window as unknown as { showDirectoryPicker: (opts?: unknown) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
+      const handle = await picker({
+        id: 'authenticator-backup-folder',
+        mode: 'readwrite',
+      });
+      await storeDirectoryHandle(handle);
+      setLocalSyncHasHandle(true);
+      setLocalSyncPermissionGranted(true);
+      const updated = await setLocalSyncMeta({
+        enabled: true,
+        autoBackup: true,
+        folderName: handle.name || 'Selected Folder',
+        lastError: null,
+      });
+      setLocalSyncMetaState(updated);
+      setNotice({
+        type: 'success',
+        text: `Connected local backup folder "${handle.name}". Encrypted snapshots will be saved here.`,
+      });
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not access folder',
+      });
+    }
+  }
+
+  async function handleDisconnectFolder(): Promise<void> {
+    await removeStoredDirectoryHandle();
+    setLocalSyncHasHandle(false);
+    setLocalSyncPermissionGranted(false);
+    const updated = await setLocalSyncMeta({
+      enabled: false,
+      autoBackup: false,
+      folderName: '',
+      lastError: null,
+    });
+    setLocalSyncMetaState(updated);
+    setNotice({ type: 'warning', text: 'Disconnected local sync folder.' });
+  }
+
+  async function handleGrantPermission(): Promise<void> {
+    const handle = await getStoredDirectoryHandle();
+    if (!handle) return;
+    const granted = await verifyDirectoryPermission(handle, true);
+    setLocalSyncPermissionGranted(granted);
+    if (granted) {
+      setNotice({ type: 'success', text: 'Folder access permission granted.' });
+    } else {
+      setNotice({ type: 'error', text: 'Folder access permission was not granted.' });
+    }
+  }
+
+  async function handleTriggerLocalSnapshot(): Promise<void> {
+    setNotice(null);
+    setLocalSyncBusy(true);
+    try {
+      const res = await triggerLocalFolderSnapshot(encrypted ? undefined : localSyncPassword);
+      const updated = await getLocalSyncMeta();
+      setLocalSyncMetaState(updated);
+      setNotice({
+        type: 'success',
+        text: `Created encrypted snapshot "${res.filename}" in ${localSyncMeta.folderName || 'folder'}.`,
+      });
+      if (isFullExport) {
+        const meta = await recordVaultBackup(res.writtenAt);
+        setBackupMeta(meta);
+      }
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to write snapshot',
+      });
+    } finally {
+      setLocalSyncBusy(false);
+    }
   }
 
   async function runTextImport(content: string, password?: string): Promise<void> {
@@ -1416,6 +1638,22 @@ export function OptionsApp() {
                       }
                     />
                   </div>
+                  <div className="toggle-row">
+                    <div>
+                      <label htmlFor="auto-submit-toggle">Auto-Submit After Autofill (Global)</label>
+                      <small>
+                        Automatically submit the 2FA form right after autofilling the code. Disabled automatically if a phishing or domain warning is detected.
+                      </small>
+                    </div>
+                    <input
+                      id="auto-submit-toggle"
+                      type="checkbox"
+                      checked={settings.autoSubmitAfterAutofill}
+                      onChange={(e) =>
+                        void handleUpdateSettings({ autoSubmitAfterAutofill: e.target.checked })
+                      }
+                    />
+                  </div>
                 </div>
 
                 <div className="card">
@@ -1740,6 +1978,50 @@ export function OptionsApp() {
                     </button>
                   </div>
 
+                  <div style={{ marginTop: 14 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 650, marginBottom: 8, color: 'var(--text-secondary)' }}>
+                      Universal Formats (Zero Vendor Lock-In)
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={exportAccounts.length === 0}
+                        onClick={() => void handleExportAegis()}
+                        title="Export Aegis Authenticator JSON format"
+                      >
+                        Aegis JSON
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={exportAccounts.length === 0}
+                        onClick={() => void handleExport2Fas()}
+                        title="Export 2FAS Authenticator format (.2fas)"
+                      >
+                        2FAS (.2fas)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={exportAccounts.length === 0}
+                        onClick={() => void handleExportBitwarden()}
+                        title="Export Bitwarden Vault JSON format"
+                      >
+                        Bitwarden JSON
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={exportAccounts.length === 0}
+                        onClick={() => void handleExportKeepassxc()}
+                        title="Export KeePassXC compatible CSV format"
+                      >
+                        KeePassXC CSV
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="toggle-row" style={{ marginTop: 16 }}>
                     <div>
                       <label htmlFor="backup-reminders-toggle">Backup Reminder Nudges</label>
@@ -1933,6 +2215,157 @@ export function OptionsApp() {
                 </div>
 
                 <div className="card">
+                  <div className="card-header-row">
+                    <div>
+                      <h2>Local Sync Folder Auto-Backup (File System Access API)</h2>
+                      <p className="card-desc">
+                        Automatically save encrypted <code>.authbackup.json</code> snapshots directly to a folder on your computer (e.g. OneDrive, iCloud Drive, Dropbox, or Syncthing) with zero cloud accounts or OAuth setup.
+                      </p>
+                    </div>
+                    {localSyncMeta.enabled && localSyncHasHandle && (
+                      <span className="badge-pill encrypted">Folder Connected</span>
+                    )}
+                  </div>
+
+                  {!localSyncSupported ? (
+                    <div className="alert alert-info" style={{ marginTop: 8 }}>
+                      <strong>Browser Notice:</strong> The File System Access API is supported in Chromium browsers (Chrome, Edge, Brave, Opera). On Firefox, use manual Encrypted Backup exports or Zero-Knowledge Browser Sync above.
+                    </div>
+                  ) : !localSyncHasHandle ? (
+                    <div>
+                      <p style={{ marginTop: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                        Choose a folder on your computer to enable automated or manual encrypted snapshots.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => void handleChooseFolder()}
+                      >
+                        <FolderIcon size={14} /> Choose Backup Folder…
+                      </button>
+                    </div>
+                  ) : (
+                    <div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '10px 12px',
+                          background: 'var(--bg-secondary)',
+                          borderRadius: 'var(--radius-sm)',
+                          marginBottom: 12,
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 13, fontWeight: 650 }}>
+                            📁 {localSyncMeta.folderName || 'Selected Folder'}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 11.5,
+                              color: localSyncPermissionGranted
+                                ? 'var(--text-success)'
+                                : 'var(--text-warning)',
+                              marginTop: 2,
+                            }}
+                          >
+                            {localSyncPermissionGranted
+                              ? '● Read/write permission granted'
+                              : '⚠️ Permission needed'}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          {!localSyncPermissionGranted && (
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              style={{ fontSize: 12 }}
+                              onClick={() => void handleGrantPermission()}
+                            >
+                              Grant Permission
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ fontSize: 12 }}
+                            onClick={() => void handleChooseFolder()}
+                          >
+                            Change Folder
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            style={{ fontSize: 12 }}
+                            onClick={() => void handleDisconnectFolder()}
+                          >
+                            Disconnect
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="toggle-row" style={{ marginBottom: 12 }}>
+                        <div>
+                          <label htmlFor="local-sync-auto-toggle">Automatic Snapshots on Vault Changes</label>
+                          <small>
+                            Automatically write an encrypted backup snapshot whenever accounts are added, edited, or removed (requires vault encryption).
+                          </small>
+                        </div>
+                        <input
+                          id="local-sync-auto-toggle"
+                          type="checkbox"
+                          checked={localSyncMeta.autoBackup}
+                          onChange={async (e) => {
+                            const next = await setLocalSyncMeta({ autoBackup: e.target.checked });
+                            setLocalSyncMetaState(next);
+                          }}
+                        />
+                      </div>
+
+                      {!encrypted && (
+                        <div className="alert alert-warning" style={{ fontSize: 12, marginBottom: 12 }}>
+                          Vault encryption is currently disabled. Encrypted snapshots protect your secrets. Enter a backup password below to snapshot now, or enable Master Passphrase encryption in Security &amp; Lock for automatic snapshots.
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        {!encrypted && (
+                          <input
+                            type="password"
+                            className="input"
+                            style={{ maxWidth: 240 }}
+                            placeholder="Backup password (min 6 chars)"
+                            value={localSyncPassword}
+                            onChange={(e) => setLocalSyncPassword(e.target.value)}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={localSyncBusy || (!encrypted && localSyncPassword.length < 6)}
+                          onClick={() => void handleTriggerLocalSnapshot()}
+                        >
+                          {localSyncBusy ? 'Writing Snapshot…' : 'Snapshot Now'}
+                        </button>
+                        {localSyncMeta.lastBackupAt && (
+                          <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                            Last snapshot: {new Date(localSyncMeta.lastBackupAt).toLocaleString()}{' '}
+                            {localSyncMeta.lastFilename && `(${localSyncMeta.lastFilename})`}
+                          </span>
+                        )}
+                      </div>
+
+                      {localSyncMeta.lastError && (
+                        <div className="alert alert-error" style={{ marginTop: 10, fontSize: 12 }}>
+                          {localSyncMeta.lastError}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="card">
                   <h2>Import Accounts</h2>
                   <p className="card-desc">
                     Supports Authenticator encrypted backups (<code>.authbackup.json</code>), Aegis JSON (plain &amp; encrypted), 2FAS backups (plain &amp; encrypted <code>.2fas</code>), Google Authenticator migration QRs/URIs, Ente Auth, Bitwarden / Vaultwarden (JSON/CSV), 1Password (JSON/CSV), KeePassXC (CSV/XML), Proton Authenticator JSON, and <code>otpauth://</code> text lists.
@@ -2081,6 +2514,23 @@ export function OptionsApp() {
                     checked={settings.showNextCode}
                     onChange={(e) =>
                       void handleUpdateSettings({ showNextCode: e.target.checked })
+                    }
+                  />
+                </div>
+
+                <div className="toggle-row">
+                  <div>
+                    <label htmlFor="smart-rollover-toggle">Smart Expiry Rollover ("Auto-Use Next Code")</label>
+                    <small>
+                      Automatically copy or autofill the next TOTP code when less than 3 seconds remain, preventing login failures due to submission delays or network lag.
+                    </small>
+                  </div>
+                  <input
+                    id="smart-rollover-toggle"
+                    type="checkbox"
+                    checked={settings.smartExpiryRollover}
+                    onChange={(e) =>
+                      void handleUpdateSettings({ smartExpiryRollover: e.target.checked })
                     }
                   />
                 </div>

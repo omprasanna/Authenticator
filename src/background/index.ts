@@ -6,11 +6,12 @@ import {
 } from '../core/domain-match';
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { resolveInstantAutofillAccount } from '../core/keyboard-nav';
-import { generateAccountCode } from '../core/otp';
+import { generateAccountCode, getEffectiveAccountCode } from '../core/otp';
 import { assessActivePageSecurity } from '../core/phishing-guard';
 import { decodeQrFromDataUrl, parseScannedQrPayload } from '../core/qr-decode';
 import { isSyncStorageKey } from '../core/sync-chunks';
 import type { Account, BgMessage, BgResponse, CaptureRect } from '../core/types';
+import { shouldAutoSubmit } from '../core/autofill-engine';
 import { autofillCodeInTab } from '../shared/autofill-client';
 import {
   ext,
@@ -604,19 +605,25 @@ async function runTabOtpAction(options: {
       }
     }
 
-    const { code, remainingSeconds } = await generateAccountCode(
+    const { code, isRollover, remainingSeconds } = await getEffectiveAccountCode(
       decision.account,
-      Date.now(),
-      false,
-      state.settings.timeOffsetSeconds,
+      {
+        timeOffsetSeconds: state.settings.timeOffsetSeconds,
+        smartExpiryRollover: Boolean(state.settings.smartExpiryRollover),
+      },
     );
 
     if (options.mode === 'fill') {
+      const canAutoSubmit = shouldAutoSubmit({
+        account: decision.account,
+        settings: state.settings,
+      });
       const result = await autofillCodeInTab(options.tabId, code, {
         preferredFrameId: options.preferredFrameId,
         allowHost: accountStrictLocked
           ? (host) => matchesStrictDomain(decision.account, host)
           : undefined,
+        autoSubmit: canAutoSubmit,
       });
       if (state.encrypted && !state.locked) {
         await touchVaultActivity({ force: true });
@@ -624,7 +631,14 @@ async function runTabOtpAction(options: {
 
       if (result.filled) {
         await recordAccountUsage(decision.account.id).catch(() => {});
-        await showPageToast(options.tabId, `Filled ${decision.account.issuer} code`, 'success');
+        const submitSuffix = result.submitted ? ' & submitted form' : '';
+        await showPageToast(
+          options.tabId,
+          isRollover
+            ? `Filled next ${decision.account.issuer} code${submitSuffix} (expiring soon)`
+            : `Filled ${decision.account.issuer} code${submitSuffix}`,
+          'success',
+        );
       } else {
         await showPageToast(
           options.tabId,
@@ -662,7 +676,13 @@ async function runTabOtpAction(options: {
       await touchVaultActivity({ force: true });
     }
     await recordAccountUsage(decision.account.id).catch(() => {});
-    await showPageToast(options.tabId, `Copied ${decision.account.issuer} code`, 'success');
+    await showPageToast(
+      options.tabId,
+      isRollover
+        ? `Copied next ${decision.account.issuer} code (expiring soon)`
+        : `Copied ${decision.account.issuer} code`,
+      'success',
+    );
   } catch (err) {
     const msg = err instanceof Error ? err.message : '2FA action failed';
     await showPageToast(options.tabId, msg, 'error');

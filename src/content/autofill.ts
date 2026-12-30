@@ -23,7 +23,11 @@ import { fillOtpInDocument, probeOtpInDocument } from '../core/autofill-engine';
         return true;
       }
       if (message?.type === 'AUTH_AUTOFILL_CODE' && typeof message.code === 'string') {
-        sendResponse(fillOtpInDocument(document, message.code));
+        sendResponse(
+          fillOtpInDocument(document, message.code, {
+            autoSubmit: Boolean((message as { autoSubmit?: boolean }).autoSubmit),
+          }),
+        );
         return true;
       }
       return false;

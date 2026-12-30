@@ -1,3 +1,5 @@
+import type { Account, Settings } from './types';
+
 export interface OtpProbeResult {
   found: boolean;
   score: number;
@@ -9,6 +11,7 @@ export interface OtpProbeResult {
 export interface OtpFillResult {
   filled: boolean;
   mode?: 'single' | 'split';
+  submitted?: boolean;
 }
 
 export interface FrameProbeCandidate {
@@ -366,27 +369,144 @@ export function probeOtpInDocument(doc: Document, codeLength: number): OtpProbeR
 }
 
 /**
- * Fills an OTP code into the best matching single or split input within a document
- * (including nested open Shadow DOM roots).
+ * Triggers form submission for the given OTP input element safely:
+ * - Prevents double submission using an attribute marker.
+ * - Handles enclosing <form> with button[type="submit"], input[type="submit"], button:not([type]), or form.requestSubmit()/form.submit().
+ * - Handles containers without <form> by locating the submit button.
+ * - Respects disabled buttons.
  */
-export function fillOtpInDocument(doc: Document, code: string): OtpFillResult {
+export function triggerFormSubmission(targetElement: Element): boolean {
+  if (!targetElement) return false;
+
+  const input = targetElement as HTMLInputElement;
+  const rootNode = input.getRootNode ? input.getRootNode() : null;
+  const shadowHost = (rootNode as ShadowRoot | null)?.host;
+
+  const form =
+    input.form ??
+    input.closest?.('form') ??
+    (shadowHost ? shadowHost.closest?.('form') : null);
+
+  if (form) {
+    if (form.getAttribute('data-auth-submitting') === 'true') {
+      return false;
+    }
+    form.setAttribute('data-auth-submitting', 'true');
+    setTimeout(() => {
+      try {
+        form.removeAttribute('data-auth-submitting');
+      } catch {}
+    }, 4000);
+
+    const submitBtn = form.querySelector(
+      'button[type="submit"]:not(:disabled), input[type="submit"]:not(:disabled), button:not([type]):not(:disabled)',
+    ) as HTMLButtonElement | HTMLInputElement | null;
+
+    if (submitBtn) {
+      submitBtn.click();
+      return true;
+    }
+
+    if (typeof form.requestSubmit === 'function') {
+      form.requestSubmit();
+      return true;
+    } else if (typeof form.submit === 'function') {
+      form.submit();
+      return true;
+    }
+    return false;
+  }
+
+  const container =
+    input.closest?.('fieldset, [role="form"], [role="dialog"], main, body') ??
+    input.parentElement ??
+    shadowHost?.parentElement;
+
+  if (container) {
+    const submitBtn = container.querySelector(
+      'button[type="submit"]:not(:disabled), input[type="submit"]:not(:disabled)',
+    ) as HTMLButtonElement | HTMLInputElement | null;
+
+    if (submitBtn) {
+      if (submitBtn.getAttribute('data-auth-submitting') === 'true') {
+        return false;
+      }
+      submitBtn.setAttribute('data-auth-submitting', 'true');
+      setTimeout(() => {
+        try {
+          submitBtn.removeAttribute('data-auth-submitting');
+        } catch {}
+      }, 4000);
+
+      submitBtn.click();
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Determines if auto-submit should run right after autofill:
+ * - Never auto-submits when phishing warning or domain block is active.
+ * - Respects per-account setting if explicitly set.
+ * - Falls back to global setting.
+ */
+export function shouldAutoSubmit(options: {
+  account?: Account;
+  settings?: Settings;
+  isPhishingWarning?: boolean;
+  isDomainBlocked?: boolean;
+}): boolean {
+  if (options.isPhishingWarning || options.isDomainBlocked) {
+    return false;
+  }
+
+  if (typeof options.account?.autoSubmit === 'boolean') {
+    return options.account.autoSubmit;
+  }
+
+  return Boolean(options.settings?.autoSubmitAfterAutofill);
+}
+
+/**
+ * Fills an OTP code into the best matching single or split input within a document
+ * (including nested open Shadow DOM roots), and optionally auto-submits the form.
+ */
+export function fillOtpInDocument(
+  doc: Document,
+  code: string,
+  options?: { autoSubmit?: boolean },
+): OtpFillResult {
   const target = resolveOtpTarget(doc, code.length);
   if (!target) {
     return { filled: false };
   }
 
+  let lastInput: HTMLInputElement;
   if (target.mode === 'split') {
     for (let i = 0; i < target.inputs.length; i++) {
       target.inputs[i].focus?.();
       setNativeInputValue(target.inputs[i], code[i] ?? '');
     }
-    target.inputs[target.inputs.length - 1]?.focus?.();
-    return { filled: true, mode: 'split' };
+    lastInput = target.inputs[target.inputs.length - 1];
+    lastInput?.focus?.();
+  } else {
+    target.input.focus?.();
+    setNativeInputValue(target.input, code);
+    lastInput = target.input;
   }
 
-  target.input.focus?.();
-  setNativeInputValue(target.input, code);
-  return { filled: true, mode: 'single' };
+  let submitted = false;
+  if (options?.autoSubmit && lastInput) {
+    submitted = triggerFormSubmission(lastInput);
+  }
+
+  return {
+    filled: true,
+    mode: target.mode,
+    ...(options?.autoSubmit ? { submitted } : {}),
+  };
 }
 
 /**
