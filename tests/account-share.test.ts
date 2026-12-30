@@ -3,7 +3,6 @@ import {
   createEncryptedAccountShare,
   decryptAccountShare,
   isEncryptedAccountShare,
-  parseShareEnvelope,
 } from '../src/core/account-share';
 import { parseImportText } from '../src/core/importers';
 import type { Account } from '../src/core/types';
@@ -22,7 +21,10 @@ describe('account-share', () => {
     domains: ['github.com'],
     folder: 'Work',
     notes: 'Primary dev account',
-    recoveryCodes: ['abcde-12345', 'fghij-67890'],
+    recoveryCodes: [
+      { id: 'rc-1', code: 'abcde-12345', used: false },
+      { id: 'rc-2', code: 'fghij-67890', used: false },
+    ],
     pinned: true,
     order: 1,
     createdAt: 1700000000000,
@@ -134,6 +136,23 @@ describe('account-share', () => {
       await expect(
         decryptAccountShare(JSON.stringify(envelope), passphrase),
       ).rejects.toThrow('Incorrect passphrase or corrupted share payload');
+    });
+
+    it('rejects out-of-range or non-integer PBKDF2 iterations', async () => {
+      const share = await createEncryptedAccountShare(sampleAccount, passphrase, 10_000);
+      for (const badIter of [1, -5, 1.5, 999_999_999]) {
+        const envelope = { ...share.envelope, iterations: badIter };
+        await expect(
+          decryptAccountShare(JSON.stringify(envelope), passphrase),
+        ).rejects.toThrow(/Invalid PBKDF2 iterations/);
+      }
+      const badUri = share.token.replace('iter=10000', 'iter=999999999');
+      await expect(decryptAccountShare(badUri, passphrase)).rejects.toThrow(
+        /Invalid PBKDF2 iterations/,
+      );
+      await expect(
+        createEncryptedAccountShare(sampleAccount, passphrase, 1),
+      ).rejects.toThrow(/Invalid PBKDF2 iterations/);
     });
   });
 

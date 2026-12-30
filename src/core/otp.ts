@@ -234,7 +234,7 @@ export async function getEffectiveAccountCode(
     return {
       code: info.nextCode,
       isRollover: true,
-      remainingSeconds: info.remainingSeconds,
+      remainingSeconds: info.remainingSeconds + info.period,
     };
   }
 

@@ -375,6 +375,9 @@ export function probeOtpInDocument(doc: Document, codeLength: number): OtpProbeR
  * - Handles containers without <form> by locating the submit button.
  * - Respects disabled buttons.
  */
+const NON_SUBMIT_BTN_RE =
+  /\b(cancel|back|previous|resend|close|dismiss|help|skip|clear|reset|show|hide)\b/i;
+
 export function triggerFormSubmission(targetElement: Element): boolean {
   if (!targetElement) return false;
 
@@ -398,9 +401,27 @@ export function triggerFormSubmission(targetElement: Element): boolean {
       } catch {}
     }, 4000);
 
-    const submitBtn = form.querySelector(
-      'button[type="submit"]:not(:disabled), input[type="submit"]:not(:disabled), button:not([type]):not(:disabled)',
+    let submitBtn = form.querySelector(
+      'button[type="submit"]:not(:disabled), input[type="submit"]:not(:disabled)',
     ) as HTMLButtonElement | HTMLInputElement | null;
+
+    if (!submitBtn) {
+      if (typeof form.querySelectorAll === 'function') {
+        const candidates = Array.from(
+          form.querySelectorAll('button:not([type]):not(:disabled)'),
+        ) as HTMLButtonElement[];
+        submitBtn =
+          candidates.find((btn) => !NON_SUBMIT_BTN_RE.test((btn.textContent ?? '').trim())) ??
+          null;
+      } else {
+        const fallback = form.querySelector(
+          'button:not([type]):not(:disabled)',
+        ) as HTMLButtonElement | null;
+        if (fallback && !NON_SUBMIT_BTN_RE.test((fallback.textContent ?? '').trim())) {
+          submitBtn = fallback;
+        }
+      }
+    }
 
     if (submitBtn) {
       submitBtn.click();

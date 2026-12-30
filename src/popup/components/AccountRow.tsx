@@ -36,7 +36,6 @@ interface AccountRowProps {
   canAutofill: boolean;
   autofillBlocked?: boolean;
   autofillBlockedTitle?: string;
-  smartExpiryRollover?: boolean;
   draggable?: boolean;
   isDragging?: boolean;
   isDragOver?: boolean;
@@ -74,7 +73,6 @@ export function AccountRow({
   canAutofill,
   autofillBlocked = false,
   autofillBlockedTitle,
-  smartExpiryRollover = false,
   draggable = false,
   isDragging = false,
   isDragOver = false,
@@ -336,7 +334,7 @@ export function AccountRow({
                   {isExpiringSoon && (
                     <button
                       type="button"
-                      className="autofill-btn compact-fill-btn primary"
+                      className={`autofill-btn compact-fill-btn${autofillBlocked ? ' blocked' : ' primary'}`}
                       disabled={autofillBlocked}
                       title={
                         autofillBlocked
@@ -563,7 +561,7 @@ export function AccountRow({
                   {isExpiringSoon && (
                     <button
                       type="button"
-                      className="autofill-btn next-fill-btn primary"
+                      className={`autofill-btn next-fill-btn${autofillBlocked ? ' blocked' : ' primary'}`}
                       disabled={autofillBlocked}
                       title={
                         autofillBlocked

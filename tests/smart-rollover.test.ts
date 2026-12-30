@@ -12,40 +12,52 @@ const TEST_SECRET = encodeBase32(new TextEncoder().encode('12345678901234567890'
 const totpAccount: Account = {
   id: 'totp-1',
   issuer: 'Example',
-  account: 'user@example.com',
+  label: 'user@example.com',
   secret: TEST_SECRET,
   type: 'totp',
   algorithm: 'SHA-1',
   digits: 6,
   period: 30,
+  counter: 0,
+  domains: [],
+  folder: '',
+  pinned: false,
+  order: 0,
   createdAt: 1000,
-  updatedAt: 1000,
 };
 
 const steamAccount: Account = {
   id: 'steam-1',
   issuer: 'Steam',
-  account: 'gamer',
+  label: 'gamer',
   secret: TEST_SECRET,
   type: 'steam',
   algorithm: 'SHA-1',
   digits: 5,
   period: 30,
+  counter: 0,
+  domains: [],
+  folder: '',
+  pinned: false,
+  order: 0,
   createdAt: 1000,
-  updatedAt: 1000,
 };
 
 const hotpAccount: Account = {
   id: 'hotp-1',
   issuer: 'ExampleHOTP',
-  account: 'user@example.com',
+  label: 'user@example.com',
   secret: TEST_SECRET,
   type: 'hotp',
   algorithm: 'SHA-1',
   digits: 6,
+  period: 30,
   counter: 0,
+  domains: [],
+  folder: '',
+  pinned: false,
+  order: 0,
   createdAt: 1000,
-  updatedAt: 1000,
 };
 
 describe('Smart Expiry Rollover', () => {
@@ -108,6 +120,7 @@ describe('Smart Expiry Rollover', () => {
       expect(effective.isRollover).toBe(true);
       expect(effective.code).toBe(direct.nextCode);
       expect(effective.code).not.toBe(direct.code);
+      expect(effective.remainingSeconds).toBe(direct.remainingSeconds + direct.period);
     });
 
     it('returns current code when remaining < 3 but smartExpiryRollover is false', async () => {

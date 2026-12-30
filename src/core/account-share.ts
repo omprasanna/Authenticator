@@ -3,8 +3,23 @@ import { sanitizeAccount } from './importers';
 import type { Account } from './types';
 
 export const SHARE_DEFAULT_ITERATIONS = 100_000;
+export const SHARE_MIN_ITERATIONS = 10_000;
+export const SHARE_MAX_ITERATIONS = 2_000_000;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
+
+function validateShareIterations(raw: unknown): number {
+  if (raw === undefined || raw === null || raw === '') {
+    return SHARE_DEFAULT_ITERATIONS;
+  }
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < SHARE_MIN_ITERATIONS || n > SHARE_MAX_ITERATIONS) {
+    throw new Error(
+      `Invalid PBKDF2 iterations: must be an integer between ${SHARE_MIN_ITERATIONS} and ${SHARE_MAX_ITERATIONS}`,
+    );
+  }
+  return n;
+}
 
 export interface EncryptedAccountShare {
   format: 'authenticator-share';
@@ -58,7 +73,7 @@ export function parseShareEnvelope(input: string): EncryptedAccountShare {
       const i = url.searchParams.get('i') || url.searchParams.get('iv');
       const c = url.searchParams.get('c') || url.searchParams.get('ciphertext');
       const iterStr = url.searchParams.get('iter') || url.searchParams.get('iterations');
-      const iterations = Number(iterStr) || SHARE_DEFAULT_ITERATIONS;
+      const iterations = validateShareIterations(iterStr);
 
       if (!s || !i || !c) {
         throw new Error('Missing parameters in authshare:// URI');
@@ -88,7 +103,7 @@ export function parseShareEnvelope(input: string): EncryptedAccountShare {
         format: 'authenticator-share',
         version: 1,
         kdf: 'PBKDF2-SHA256',
-        iterations: Number(iterStr) || SHARE_DEFAULT_ITERATIONS,
+        iterations: validateShareIterations(iterStr),
         salt,
         iv,
         ciphertext,
@@ -111,7 +126,7 @@ export function parseShareEnvelope(input: string): EncryptedAccountShare {
         format: 'authenticator-share',
         version: 1,
         kdf: 'PBKDF2-SHA256',
-        iterations: Number(parsed.iterations) || SHARE_DEFAULT_ITERATIONS,
+        iterations: validateShareIterations(parsed.iterations),
         salt: String(parsed.salt),
         iv: String(parsed.iv),
         ciphertext: String(parsed.ciphertext),
@@ -141,10 +156,11 @@ export async function createEncryptedAccountShare(
   if (cleanPassphrase.length < 4) {
     throw new Error('Passphrase must be at least 4 characters');
   }
+  const validatedIterations = validateShareIterations(iterations);
 
   const salt = randomBytes(SALT_BYTES);
   const iv = randomBytes(IV_BYTES);
-  const key = await deriveAesKey(cleanPassphrase, salt, iterations, false);
+  const key = await deriveAesKey(cleanPassphrase, salt, validatedIterations, false);
 
   const payload: SharedAccountPayload = {
     version: 1,
@@ -176,7 +192,7 @@ export async function createEncryptedAccountShare(
     format: 'authenticator-share',
     version: 1,
     kdf: 'PBKDF2-SHA256',
-    iterations,
+    iterations: validatedIterations,
     salt: bytesToBase64(salt),
     iv: bytesToBase64(iv),
     ciphertext: bytesToBase64(new Uint8Array(encrypted)),

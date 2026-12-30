@@ -45,32 +45,44 @@ export function ShowQrModal({
 
   // Encrypted share state
   const [sharePassphrase, setSharePassphrase] = useState<string>(() => generateRandomPassphrase());
-  const [encryptedToken, setEncryptedToken] = useState<string>('');
   const [encryptedSnippet, setEncryptedSnippet] = useState<string>('');
   const [encrypting, setEncrypting] = useState(false);
 
-  const copyTimerRef = useRef<number | null>(null);
+  const copyTimersRef = useRef<Record<string, number>>({});
 
   const plainUri = account ? buildOtpAuthUri(account) : '';
 
+  const clearAllCopyTimers = () => {
+    for (const timerId of Object.values(copyTimersRef.current)) {
+      window.clearTimeout(timerId);
+    }
+    copyTimersRef.current = {};
+  };
+
   useEffect(() => {
     return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
+      clearAllCopyTimers();
     };
   }, []);
+
+  // Reset modal tab and generate a fresh passphrase whenever opening a new account
+  useEffect(() => {
+    clearAllCopyTimers();
+    setCopiedUri(false);
+    setCopiedSnippet(false);
+    setCopiedPass(false);
+    setTab('plain');
+    setSharePassphrase(generateRandomPassphrase());
+  }, [account?.id]);
 
   // Update encrypted share payload whenever account or passphrase changes
   useEffect(() => {
     if (!account || tab !== 'encrypted') {
-      setEncryptedToken('');
       setEncryptedSnippet('');
       return;
     }
     const cleanPass = sharePassphrase.trim();
     if (cleanPass.length < 4) {
-      setEncryptedToken('');
       setEncryptedSnippet('');
       setQrDataUrl('');
       return;
@@ -83,7 +95,6 @@ export function ShowQrModal({
       try {
         const { token, snippet } = await createEncryptedAccountShare(account, cleanPass);
         if (cancelled) return;
-        setEncryptedToken(token);
         setEncryptedSnippet(snippet);
 
         const url = await QRCode.toDataURL(token, {
@@ -111,10 +122,7 @@ export function ShowQrModal({
 
   // Update plain QR code when in plain tab
   useEffect(() => {
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
-    }
+    clearAllCopyTimers();
     setCopiedUri(false);
     setCopiedSnippet(false);
     setCopiedPass(false);
@@ -144,6 +152,7 @@ export function ShowQrModal({
   }, [account, tab, plainUri]);
 
   async function copyText(
+    key: 'uri' | 'snippet' | 'pass',
     text: string,
     setCopied: (v: boolean) => void,
   ): Promise<void> {
@@ -152,12 +161,12 @@ export function ShowQrModal({
       await navigator.clipboard.writeText(text);
       void scheduleClipboardAutoClear(clipboardClearSeconds);
       await onTouchActivity?.();
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
+      if (copyTimersRef.current[key] !== undefined) {
+        window.clearTimeout(copyTimersRef.current[key]);
       }
       setCopied(true);
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null;
+      copyTimersRef.current[key] = window.setTimeout(() => {
+        delete copyTimersRef.current[key];
         setCopied(false);
       }, 1800);
     } catch {
@@ -210,7 +219,7 @@ export function ShowQrModal({
                 type="button"
                 className="btn"
                 style={{ width: '100%' }}
-                onClick={() => void copyText(plainUri, setCopiedUri)}
+                onClick={() => void copyText('uri', plainUri, setCopiedUri)}
               >
                 {copiedUri ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
                 {copiedUri ? 'Copied otpauth:// URI' : 'Copy otpauth:// URI'}
@@ -277,7 +286,7 @@ export function ShowQrModal({
                       type="button"
                       className="btn"
                       disabled={!encryptedSnippet || encrypting}
-                      onClick={() => void copyText(encryptedSnippet, setCopiedSnippet)}
+                      onClick={() => void copyText('snippet', encryptedSnippet, setCopiedSnippet)}
                     >
                       {copiedSnippet ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
                       {copiedSnippet ? 'Copied Snippet' : 'Copy Snippet'}
@@ -285,7 +294,7 @@ export function ShowQrModal({
                     <button
                       type="button"
                       className="btn"
-                      onClick={() => void copyText(sharePassphrase.trim(), setCopiedPass)}
+                      onClick={() => void copyText('pass', sharePassphrase.trim(), setCopiedPass)}
                     >
                       {copiedPass ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
                       {copiedPass ? 'Copied Pass' : 'Copy Passphrase'}
@@ -293,7 +302,7 @@ export function ShowQrModal({
                   </div>
                 </>
               ) : (
-                <div style={{ fontSize: 12, color: 'var(--text-danger)', textAlign: 'center', padding: '12px 0' }}>
+                <div style={{ fontSize: 12, color: 'var(--danger)', textAlign: 'center', padding: '12px 0' }}>
                   Enter at least 4 characters to generate the encrypted payload.
                 </div>
               )}

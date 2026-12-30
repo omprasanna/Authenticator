@@ -592,6 +592,17 @@ describe('backup reminder tracking', () => {
         updatedAt: backupAt,
       },
     });
+    local.store.set('authenticator_local_sync_meta_v1', {
+      enabled: true,
+      autoBackup: true,
+      folderName: 'Backups',
+      lastBackupAt: backupAt,
+      lastError: null,
+      lastFilename: 'snap.authbackup.json',
+    });
+
+    const { getLocalSyncMeta } = await import('../src/shared/vault-store');
+    const { DEFAULT_LOCAL_SYNC_META } = await import('../src/core/local-sync-folder');
 
     await wipeVault();
     meta = await getBackupMeta();
@@ -601,6 +612,7 @@ describe('backup reminder tracking', () => {
       changesSinceBackup: 0,
       snoozedUntil: null,
     });
+    expect(await getLocalSyncMeta()).toEqual(DEFAULT_LOCAL_SYNC_META);
     expect(local.store.has('authenticator_favicon_cache_v1')).toBe(false);
   });
 });

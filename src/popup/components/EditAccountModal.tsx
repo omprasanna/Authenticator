@@ -34,7 +34,7 @@ export function EditAccountModal({
   const [folder, setFolder] = useState('');
   const [domainsText, setDomainsText] = useState('');
   const [strictDomainLock, setStrictDomainLock] = useState(false);
-  const [autoSubmit, setAutoSubmit] = useState(false);
+  const [autoSubmit, setAutoSubmit] = useState<'inherit' | 'always' | 'never'>('inherit');
   const [defaultDomainsText, setDefaultDomainsText] = useState('');
   const [notes, setNotes] = useState('');
   const [color, setColor] = useState('');
@@ -46,7 +46,13 @@ export function EditAccountModal({
       setFolder(account.folder);
       setDomainsText(account.domains.join(', '));
       setStrictDomainLock(Boolean(account.strictDomainLock));
-      setAutoSubmit(Boolean(account.autoSubmit));
+      setAutoSubmit(
+        account.autoSubmit === true
+          ? 'always'
+          : account.autoSubmit === false
+            ? 'never'
+            : 'inherit',
+      );
       setDefaultDomainsText((account.defaultForDomains ?? []).join(', '));
       setNotes(account.notes ?? '');
       setColor(isValidHexColor(account.color) ? account.color.trim().toLowerCase() : '');
@@ -75,7 +81,7 @@ export function EditAccountModal({
       folder: folder.trim(),
       domains: Array.from(new Set(domains)),
       strictDomainLock: strictDomainLock ? true : undefined,
-      autoSubmit: autoSubmit ? true : undefined,
+      autoSubmit: autoSubmit === 'always' ? true : autoSubmit === 'never' ? false : undefined,
       defaultForDomains:
         defaultForDomains.length > 0 ? Array.from(new Set(defaultForDomains)) : undefined,
       notes: notes.trim() || undefined,
@@ -180,18 +186,21 @@ export function EditAccountModal({
               <small>Block Fill and Alt+Shift+A on unmatched domains</small>
             </span>
           </label>
-          <label className="edit-check-row" htmlFor="edit-auto-submit">
-            <input
+          <div className="field">
+            <label htmlFor="edit-auto-submit">Auto-Submit After Autofill</label>
+            <select
               id="edit-auto-submit"
-              type="checkbox"
-              checked={autoSubmit}
-              onChange={(e) => setAutoSubmit(e.target.checked)}
-            />
-            <span>
-              <strong>Auto-Submit Form</strong>
-              <small>Automatically submit 2FA form after autofill for this account</small>
-            </span>
-          </label>
+              className="select"
+              value={autoSubmit}
+              onChange={(e) =>
+                setAutoSubmit(e.target.value as 'inherit' | 'always' | 'never')
+              }
+            >
+              <option value="inherit">Use global setting</option>
+              <option value="always">Always auto-submit</option>
+              <option value="never">Never auto-submit</option>
+            </select>
+          </div>
           <div className="field">
             <label htmlFor="edit-color-custom">Badge Color</label>
             <div className="color-picker-row">

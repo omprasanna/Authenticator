@@ -205,6 +205,66 @@ describe('Auto-Submit After Autofill', () => {
       const result = triggerFormSubmission(mockInput);
       expect(result).toBe(false);
     });
+
+    it('prefers explicit button[type="submit"] over earlier typeless Back button and ignores lone Cancel button', () => {
+      let backClicked = false;
+      let submitClicked = false;
+      const backBtn = {
+        textContent: 'Back',
+        click: () => {
+          backClicked = true;
+        },
+      };
+      const submitBtn = {
+        textContent: 'Verify',
+        click: () => {
+          submitClicked = true;
+        },
+      };
+
+      const formWithBoth = {
+        getAttribute: () => null,
+        setAttribute: () => {},
+        removeAttribute: () => {},
+        querySelector: (selector: string) => {
+          if (selector.includes('button[type="submit"]')) return submitBtn;
+          return backBtn;
+        },
+        querySelectorAll: () => [backBtn],
+      };
+
+      expect(
+        triggerFormSubmission({
+          form: formWithBoth,
+          getRootNode: () => null,
+        } as unknown as HTMLInputElement),
+      ).toBe(true);
+      expect(submitClicked).toBe(true);
+      expect(backClicked).toBe(false);
+
+      let cancelClicked = false;
+      const cancelBtn = {
+        textContent: 'Cancel',
+        click: () => {
+          cancelClicked = true;
+        },
+      };
+      const formOnlyCancel = {
+        getAttribute: () => null,
+        setAttribute: () => {},
+        removeAttribute: () => {},
+        querySelector: () => null,
+        querySelectorAll: () => [cancelBtn],
+      };
+
+      expect(
+        triggerFormSubmission({
+          form: formOnlyCancel,
+          getRootNode: () => null,
+        } as unknown as HTMLInputElement),
+      ).toBe(false);
+      expect(cancelClicked).toBe(false);
+    });
   });
 
   describe('fillOtpInDocument with autoSubmit', () => {

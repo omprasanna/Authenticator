@@ -1,6 +1,6 @@
 import { normalizeBase32 } from './base32';
 import { buildOtpAuthUri } from './otpauth';
-import type { Account, OtpType } from './types';
+import type { Account } from './types';
 
 function escapeCsvCell(val: string): string {
   const str = String(val ?? '');

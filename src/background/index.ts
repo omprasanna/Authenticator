@@ -6,7 +6,7 @@ import {
 } from '../core/domain-match';
 import { createAccountFromParsed, mergeImportedAccounts } from '../core/importers';
 import { resolveInstantAutofillAccount } from '../core/keyboard-nav';
-import { generateAccountCode, getEffectiveAccountCode } from '../core/otp';
+import { getEffectiveAccountCode } from '../core/otp';
 import { assessActivePageSecurity } from '../core/phishing-guard';
 import { decodeQrFromDataUrl, parseScannedQrPayload } from '../core/qr-decode';
 import { isSyncStorageKey } from '../core/sync-chunks';

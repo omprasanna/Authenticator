@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  DEFAULT_LOCAL_SYNC_META,
   formatSnapshotFilename,
   getStoredDirectoryHandle,
   isFileSystemAccessSupported,
@@ -14,7 +13,7 @@ import type { BackupFileV1 } from '../src/core/types';
 function createMockIndexedDb() {
   const stores = new Map<string, Map<string, unknown>>();
   return {
-    open(name: string) {
+    open(_name: string) {
       const req: any = {
         result: {
           objectStoreNames: {

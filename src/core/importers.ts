@@ -3,7 +3,7 @@ import { isValidHexColor } from './brand-icons';
 import { base64ToBytes, readBackupFile } from './crypto';
 import { extractHostname } from './domain-match';
 import { parseGoogleMigrationUri } from './google-migration';
-import { buildOtpAuthUri, parseOtpAuthUri, type ParsedOtpAccount } from './otpauth';
+import { parseOtpAuthUri, type ParsedOtpAccount } from './otpauth';
 import { sanitizeRecoveryCodes } from './recovery-codes';
 import { hexToBytes, scryptDeriveBytes } from './scrypt';
 import { decryptAccountShare, isEncryptedAccountShare } from './account-share';

@@ -137,6 +137,11 @@ export async function removeStoredDirectoryHandle(
   }
 }
 
+type PermissionableDirectoryHandle = FileSystemDirectoryHandle & {
+  queryPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<PermissionState>;
+  requestPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<PermissionState>;
+};
+
 /**
  * Checks or requests readwrite permission on a directory handle.
  */
@@ -144,16 +149,17 @@ export async function verifyDirectoryPermission(
   handle: FileSystemDirectoryHandle,
   requestIfNeeded = false,
 ): Promise<boolean> {
-  if (typeof handle.queryPermission !== 'function') {
+  const permHandle = handle as PermissionableDirectoryHandle;
+  if (typeof permHandle.queryPermission !== 'function') {
     return true;
   }
   try {
-    const status = await handle.queryPermission({ mode: 'readwrite' });
+    const status = await permHandle.queryPermission({ mode: 'readwrite' });
     if (status === 'granted') {
       return true;
     }
-    if (requestIfNeeded && typeof handle.requestPermission === 'function') {
-      const requested = await handle.requestPermission({ mode: 'readwrite' });
+    if (requestIfNeeded && typeof permHandle.requestPermission === 'function') {
+      const requested = await permHandle.requestPermission({ mode: 'readwrite' });
       return requested === 'granted';
     }
     return false;

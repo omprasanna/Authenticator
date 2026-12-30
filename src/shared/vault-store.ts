@@ -55,6 +55,7 @@ import {
 import {
   DEFAULT_LOCAL_SYNC_META,
   getStoredDirectoryHandle,
+  removeStoredDirectoryHandle,
   verifyDirectoryPermission,
   writeEncryptedSnapshot,
 } from '../core/local-sync-folder';
@@ -91,6 +92,7 @@ const VAULT_WRITE_LOCK_NAME = 'authenticator-vault-write';
 const PENDING_SCANS_LOCK_NAME = 'authenticator-pending-scans';
 const BACKUP_META_LOCK_NAME = 'authenticator-backup-meta';
 const SYNC_OP_LOCK_NAME = 'authenticator-sync-op';
+const LOCAL_SYNC_LOCK_NAME = 'authenticator-local-sync';
 
 interface LockManagerLike {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;
@@ -906,11 +908,13 @@ export async function wipeVault(): Promise<void> {
         [VAULT_KEY]: empty,
         [BACKUP_META_KEY]: DEFAULT_BACKUP_META,
         [SYNC_STATUS_KEY]: DEFAULT_SYNC_STATUS,
+        [LOCAL_SYNC_META_KEY]: DEFAULT_LOCAL_SYNC_META,
       });
     });
     await clearFaviconCache();
     await storageLocalRemove([PASSKEY_UNLOCK_KEY]);
     await clearPendingScans();
+    await removeStoredDirectoryHandle();
     await lockVault();
   });
   const settings = await getSettings();
@@ -1147,59 +1151,61 @@ export async function setLocalSyncMeta(
 export async function triggerLocalFolderSnapshot(
   password?: string,
 ): Promise<{ filename: string; writtenAt: number }> {
-  const meta = await getLocalSyncMeta();
-  if (!meta.enabled) {
-    throw new Error('Local sync folder is not enabled.');
-  }
-
-  const handle = await getStoredDirectoryHandle();
-  if (!handle) {
-    throw new Error('No local sync folder is connected. Select a folder in settings.');
-  }
-
-  const hasPermission = await verifyDirectoryPermission(handle, true);
-  if (!hasPermission) {
-    throw new Error('Permission to write to the selected local folder was denied.');
-  }
-
-  const vault = await getStoredVault();
-  let backup: BackupFileV1;
-
-  if (vault.encrypted) {
-    backup = {
-      format: 'authenticator-backup',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      encrypted: true,
-      kdf: vault.kdf,
-      iterations: vault.iterations,
-      salt: vault.salt,
-      iv: vault.iv,
-      ciphertext: vault.ciphertext,
-    };
-  } else {
-    if (!password || password.trim().length < 6) {
-      throw new Error(
-        'Backup password (at least 6 characters) is required to encrypt local snapshots when vault encryption is disabled.',
-      );
+  return withStorageLock(LOCAL_SYNC_LOCK_NAME, async () => {
+    const meta = await getLocalSyncMeta();
+    if (!meta.enabled) {
+      throw new Error('Local sync folder is not enabled.');
     }
-    backup = await createBackupFile(vault.payload.accounts, password.trim());
-  }
 
-  try {
-    const { filename, writtenAt } = await writeEncryptedSnapshot(handle, backup);
-    await setLocalSyncMeta({
-      lastBackupAt: writtenAt,
-      lastFilename: filename,
-      lastError: null,
-    });
-    await recordVaultBackup(writtenAt);
-    return { filename, writtenAt };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    await setLocalSyncMeta({ lastError: msg });
-    throw err;
-  }
+    const handle = await getStoredDirectoryHandle();
+    if (!handle) {
+      throw new Error('No local sync folder is connected. Select a folder in settings.');
+    }
+
+    const hasPermission = await verifyDirectoryPermission(handle, true);
+    if (!hasPermission) {
+      throw new Error('Permission to write to the selected local folder was denied.');
+    }
+
+    const vault = await getStoredVault();
+    let backup: BackupFileV1;
+
+    if (vault.encrypted) {
+      backup = {
+        format: 'authenticator-backup',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        encrypted: true,
+        kdf: vault.kdf,
+        iterations: vault.iterations,
+        salt: vault.salt,
+        iv: vault.iv,
+        ciphertext: vault.ciphertext,
+      };
+    } else {
+      if (!password || password.trim().length < 6) {
+        throw new Error(
+          'Backup password (at least 6 characters) is required to encrypt local snapshots when vault encryption is disabled.',
+        );
+      }
+      backup = await createBackupFile(vault.payload.accounts, password.trim());
+    }
+
+    try {
+      const { filename, writtenAt } = await writeEncryptedSnapshot(handle, backup);
+      await setLocalSyncMeta({
+        lastBackupAt: writtenAt,
+        lastFilename: filename,
+        lastError: null,
+      });
+      await recordVaultBackup(writtenAt);
+      return { filename, writtenAt };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await setLocalSyncMeta({ lastError: msg });
+      throw err;
+    }
+  });
 }
 
 /**
@@ -1207,41 +1213,43 @@ export async function triggerLocalFolderSnapshot(
  * Strictly verifies the vault is encrypted before writing to disk. Never writes plaintext.
  */
 export async function maybeAutoSnapshotLocalFolder(): Promise<void> {
-  try {
-    const meta = await getLocalSyncMeta();
-    if (!meta.enabled || !meta.autoBackup) return;
+  return withStorageLock(LOCAL_SYNC_LOCK_NAME, async () => {
+    try {
+      const meta = await getLocalSyncMeta();
+      if (!meta.enabled || !meta.autoBackup) return;
 
-    const handle = await getStoredDirectoryHandle();
-    if (!handle) return;
+      const handle = await getStoredDirectoryHandle();
+      if (!handle) return;
 
-    const hasPermission = await verifyDirectoryPermission(handle, false);
-    if (!hasPermission) return;
+      const hasPermission = await verifyDirectoryPermission(handle, false);
+      if (!hasPermission) return;
 
-    const vault = await getStoredVault();
-    if (!vault.encrypted) return;
+      const vault = await getStoredVault();
+      if (!vault.encrypted) return;
 
-    const backup: BackupFileV1 = {
-      format: 'authenticator-backup',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      encrypted: true,
-      kdf: vault.kdf,
-      iterations: vault.iterations,
-      salt: vault.salt,
-      iv: vault.iv,
-      ciphertext: vault.ciphertext,
-    };
+      const backup: BackupFileV1 = {
+        format: 'authenticator-backup',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        encrypted: true,
+        kdf: vault.kdf,
+        iterations: vault.iterations,
+        salt: vault.salt,
+        iv: vault.iv,
+        ciphertext: vault.ciphertext,
+      };
 
-    const { filename, writtenAt } = await writeEncryptedSnapshot(handle, backup);
-    await setLocalSyncMeta({
-      lastBackupAt: writtenAt,
-      lastFilename: filename,
-      lastError: null,
-    });
-    await recordVaultBackup(writtenAt);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const current = await getLocalSyncMeta();
-    await setLocalSyncMeta({ ...current, lastError: msg });
-  }
+      const { filename, writtenAt } = await writeEncryptedSnapshot(handle, backup);
+      await setLocalSyncMeta({
+        lastBackupAt: writtenAt,
+        lastFilename: filename,
+        lastError: null,
+      });
+      await recordVaultBackup(writtenAt);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const current = await getLocalSyncMeta();
+      await setLocalSyncMeta({ ...current, lastError: msg });
+    }
+  });
 }

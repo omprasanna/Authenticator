@@ -128,6 +128,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
     kind: 'copy' | 'autofill';
     account: Account;
     code: string;
+    isForceNext?: boolean;
   } | null>(null);
 
   const [dragId, setDragId] = useState<string | null>(null);
@@ -589,12 +590,19 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
     );
   }
 
+  function getClipboardClearSeconds(account: Account, isRollover: boolean): number | undefined {
+    if (account.type === 'hotp') return undefined;
+    const info = codes[account.id];
+    if (!info) return undefined;
+    return info.remainingSeconds + (isRollover ? info.period : 0);
+  }
+
   async function executeCopy(account: Account, code: string, isRollover = false): Promise<void> {
     try {
       await navigator.clipboard.writeText(code);
       void scheduleClipboardAutoClear(
         settings.clipboardClearSeconds,
-        account.type === 'hotp' ? undefined : codes[account.id]?.remainingSeconds,
+        getClipboardClearSeconds(account, isRollover),
       );
       if (encrypted && !locked) {
         await touchVaultActivity({ force: true });
@@ -623,7 +631,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
     const effectiveCode = isRollover && info?.nextCode ? info.nextCode : code;
 
     if (shouldConfirmRiskyAction('copy')) {
-      setPendingRiskyAction({ kind: 'copy', account, code: effectiveCode });
+      setPendingRiskyAction({ kind: 'copy', account, code: effectiveCode, isForceNext: forceNext });
       return;
     }
     await executeCopy(account, effectiveCode, isRollover);
@@ -670,7 +678,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
         await navigator.clipboard.writeText(code);
         void scheduleClipboardAutoClear(
           settings.clipboardClearSeconds,
-          account.type === 'hotp' ? undefined : codes[account.id]?.remainingSeconds,
+          getClipboardClearSeconds(account, isRollover),
         );
         void recordAccountUsage(account.id).catch(() => {});
         flashStatus(
@@ -685,7 +693,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
       await navigator.clipboard.writeText(code);
       void scheduleClipboardAutoClear(
         settings.clipboardClearSeconds,
-        account.type === 'hotp' ? undefined : codes[account.id]?.remainingSeconds,
+        getClipboardClearSeconds(account, isRollover),
       );
       void recordAccountUsage(account.id).catch(() => {});
       flashStatus(
@@ -715,7 +723,12 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
     const effectiveCode = isRollover && info?.nextCode ? info.nextCode : code;
 
     if (shouldConfirmRiskyAction('autofill')) {
-      setPendingRiskyAction({ kind: 'autofill', account, code: effectiveCode });
+      setPendingRiskyAction({
+        kind: 'autofill',
+        account,
+        code: effectiveCode,
+        isForceNext: forceNext,
+      });
       return;
     }
     await executeAutofill(account, effectiveCode, isRollover);
@@ -729,12 +742,14 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
 
   async function handleSetDefaultDomain(account: Account): Promise<void> {
     if (!activeHostname) return;
-    const host = activeHostname.toLowerCase();
+    const host = extractHostname(activeHostname) ?? activeHostname.toLowerCase();
     const isCurrentlyDefault = isDefaultAccountForDomain(account, host);
 
     await updateAccounts((latest) =>
       latest.map((a) => {
-        const currentDefaults = (a.defaultForDomains ?? []).filter((d) => d.toLowerCase() !== host);
+        const currentDefaults = (a.defaultForDomains ?? []).filter(
+          (d) => (extractHostname(d) ?? d.trim().toLowerCase()) !== host,
+        );
         if (a.id === account.id) {
           if (isCurrentlyDefault) {
             return {
@@ -1331,7 +1346,6 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                             ? `Blocked by Strict Domain-Lock on ${activeHostname || 'this site'}`
                             : undefined
                         }
-                        smartExpiryRollover={settings.smartExpiryRollover}
                         onCopy={(a, c) => void handleCopy(a, c)}
                         onAutofill={(a, c) => void handleAutofill(a, c)}
                         onAutofillNext={(a) => void handleAutofill(a, '', true)}
@@ -1385,7 +1399,6 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                             ? `Blocked by Strict Domain-Lock on ${activeHostname || 'this site'}`
                             : undefined
                         }
-                        smartExpiryRollover={settings.smartExpiryRollover}
                         draggable={canReorder}
                         isDragging={dragId === acc.id}
                         isDragOver={dragOverId === acc.id && dragId !== acc.id}
@@ -1551,13 +1564,26 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
                 style={{ flex: 1 }}
                 onClick={() => {
                   const action = pendingRiskyAction;
-                  const liveCode = codes[action.account.id]?.code ?? action.code;
+                  const info = codes[action.account.id];
+                  const liveIsRollover = Boolean(
+                    action.isForceNext ||
+                      (settings.smartExpiryRollover &&
+                        shouldRolloverCode(
+                          action.account,
+                          info?.remainingSeconds ?? 30,
+                          true,
+                        )),
+                  );
+                  const liveCode =
+                    liveIsRollover && info?.nextCode
+                      ? info.nextCode
+                      : info?.code ?? action.code;
                   setAcknowledgedWarningOrigin(domainSecurityOrigin);
                   setPendingRiskyAction(null);
                   if (action.kind === 'autofill') {
-                    void executeAutofill(action.account, liveCode);
+                    void executeAutofill(action.account, liveCode, liveIsRollover);
                   } else {
-                    void executeCopy(action.account, liveCode);
+                    void executeCopy(action.account, liveCode, liveIsRollover);
                   }
                 }}
               >
