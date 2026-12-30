@@ -241,5 +241,11 @@
   },
   "clearCacheBtn": {
     "message": "清除缓存"
+  },
+  "donateLabel": {
+    "message": "捐赠"
+  },
+  "donateTitle": {
+    "message": "在 GitHub Sponsors 上支持 Authenticator"
   }
 }

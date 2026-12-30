@@ -241,5 +241,11 @@
   },
   "clearCacheBtn": {
     "message": "Wyczyść pamięć podręczną"
+  },
+  "donateLabel": {
+    "message": "Wesprzyj"
+  },
+  "donateTitle": {
+    "message": "Wesprzyj Authenticator na GitHub Sponsors"
   }
 }

@@ -241,5 +241,11 @@
   },
   "clearCacheBtn": {
     "message": "Limpar Cache"
+  },
+  "donateLabel": {
+    "message": "Doar"
+  },
+  "donateTitle": {
+    "message": "Apoiar o Authenticator no GitHub Sponsors"
   }
 }

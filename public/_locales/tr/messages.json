@@ -241,5 +241,11 @@
   },
   "clearCacheBtn": {
     "message": "Önbelleği Temizle"
+  },
+  "donateLabel": {
+    "message": "Bağış Yap"
+  },
+  "donateTitle": {
+    "message": "GitHub Sponsors üzerinden Authenticator'ı destekleyin"
   }
 }

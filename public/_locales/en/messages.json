@@ -79,5 +79,7 @@
   "privacyModeLabel": { "message": "Privacy Mode (Hide Codes)" },
   "compactModeLabel": { "message": "Compact / Dense View" },
   "cachedIconsLabel": { "message": "Cached Site Icons ($1)" },
-  "clearCacheBtn": { "message": "Clear Cache" }
+  "clearCacheBtn": { "message": "Clear Cache" },
+  "donateLabel": { "message": "Donate" },
+  "donateTitle": { "message": "Support Authenticator on GitHub Sponsors" }
 }

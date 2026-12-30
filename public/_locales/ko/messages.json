@@ -241,5 +241,11 @@
   },
   "clearCacheBtn": {
     "message": "캐시 삭제"
+  },
+  "donateLabel": {
+    "message": "후원"
+  },
+  "donateTitle": {
+    "message": "GitHub Sponsors에서 Authenticator 후원하기"
   }
 }

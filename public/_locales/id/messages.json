@@ -241,5 +241,11 @@
   },
   "clearCacheBtn": {
     "message": "Hapus Cache"
+  },
+  "donateLabel": {
+    "message": "Donasi"
+  },
+  "donateTitle": {
+    "message": "Dukung Authenticator di GitHub Sponsors"
   }
 }

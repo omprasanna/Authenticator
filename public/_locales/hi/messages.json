@@ -79,5 +79,7 @@
   "privacyModeLabel": { "message": "गोपनीयता मोड (कोड छुपाएँ)" },
   "compactModeLabel": { "message": "कॉम्पैक्ट दृश्य" },
   "cachedIconsLabel": { "message": "कैश्ड साइट आइकन ($1)" },
-  "clearCacheBtn": { "message": "कैश साफ करें" }
+  "clearCacheBtn": { "message": "कैश साफ करें" },
+  "donateLabel": { "message": "दान करें" },
+  "donateTitle": { "message": "GitHub Sponsors पर Authenticator का समर्थन करें" }
 }

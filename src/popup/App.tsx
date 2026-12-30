@@ -48,6 +48,7 @@ import {
   CompactListIcon,
   EyeIcon,
   EyeOffIcon,
+  HeartIcon,
   LockIcon,
   PlusIcon,
   ScanIcon,
@@ -1460,6 +1461,15 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
               {tr('trashLabel', trash.length)}
             </button>
           )}
+          <a
+            className="footer-link donate-link"
+            href="https://github.com/sponsors/omprasanna"
+            target="_blank"
+            rel="noopener noreferrer"
+            title={tr('donateTitle')}
+          >
+            <HeartIcon size={11} /> {tr('donateLabel')}
+          </a>
           <button type="button" className="footer-link" onClick={openOptionsPage}>
             {tr('backupAndSettings')}
           </button>

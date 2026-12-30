@@ -805,6 +805,8 @@ body.surface-sidepanel {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   padding: 6px 12px;
   background: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
@@ -815,7 +817,8 @@ body.surface-sidepanel {
 .footer-links {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .footer-link {
@@ -828,6 +831,19 @@ body.surface-sidepanel {
 }
 
 .footer-link:hover {
+  text-decoration: underline;
+}
+
+.donate-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--donate);
+  text-decoration: none;
+}
+
+.donate-link:hover {
+  color: var(--donate-hover);
   text-decoration: underline;
 }
 

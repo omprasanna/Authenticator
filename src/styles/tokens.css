@@ -36,6 +36,10 @@
   --warning-dark: #fbbf24;
   --danger-light: #dc2626;
   --danger-dark: #f87171;
+  --donate-light: #e11d48;
+  --donate-dark: #fb7185;
+  --donate-hover-light: #be123c;
+  --donate-hover-dark: #fda4af;
 
   --scrollbar-track-light: #f1f5f9;
   --scrollbar-track-dark: #0f172a;
@@ -58,6 +62,8 @@
   --success: var(--success-light);
   --warning: var(--warning-light);
   --danger: var(--danger-light);
+  --donate: var(--donate-light);
+  --donate-hover: var(--donate-hover-light);
   --scrollbar-track: var(--scrollbar-track-light);
   --scrollbar-thumb: var(--scrollbar-thumb-light);
 
@@ -77,6 +83,8 @@
     --success: var(--success-dark);
     --warning: var(--warning-dark);
     --danger: var(--danger-dark);
+    --donate: var(--donate-dark);
+    --donate-hover: var(--donate-hover-dark);
     --scrollbar-track: var(--scrollbar-track-dark);
     --scrollbar-thumb: var(--scrollbar-thumb-dark);
   }
@@ -97,6 +105,8 @@
     --success: light-dark(var(--success-light), var(--success-dark));
     --warning: light-dark(var(--warning-light), var(--warning-dark));
     --danger: light-dark(var(--danger-light), var(--danger-dark));
+    --donate: light-dark(var(--donate-light), var(--donate-dark));
+    --donate-hover: light-dark(var(--donate-hover-light), var(--donate-hover-dark));
     --scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));
     --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
   }
@@ -135,6 +145,8 @@
   --success: var(--success-dark);
   --warning: var(--warning-dark);
   --danger: var(--danger-dark);
+  --donate: var(--donate-dark);
+  --donate-hover: var(--donate-hover-dark);
 }
 
 :root[data-theme="light"] {
@@ -154,6 +166,8 @@
   --success: var(--success-light);
   --warning: var(--warning-light);
   --danger: var(--danger-light);
+  --donate: var(--donate-light);
+  --donate-hover: var(--donate-hover-light);
 }
 
 *,

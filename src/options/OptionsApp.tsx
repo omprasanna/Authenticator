@@ -88,6 +88,7 @@ import { checkPasskeyPrfAvailability } from '../shared/webauthn-prf';
 import {
   FingerprintIcon,
   FolderIcon,
+  HeartIcon,
   HeartPulseIcon,
   LockIcon,
   PrinterIcon,
@@ -1427,6 +1428,15 @@ export function OptionsApp() {
             >
               <TrashIcon size={15} /> {trash.length > 0 ? tr('trashLabel', trash.length) : tr('navTrash')}
             </button>
+            <a
+              className="nav-btn nav-donate"
+              href="https://github.com/sponsors/omprasanna"
+              target="_blank"
+              rel="noopener noreferrer"
+              title={tr('donateTitle')}
+            >
+              <HeartIcon size={15} /> {tr('donateLabel')}
+            </a>
           </nav>
 
           <div>

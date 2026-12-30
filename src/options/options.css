@@ -91,6 +91,19 @@
   color: var(--accent);
 }
 
+.nav-donate {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  color: var(--donate);
+  text-decoration: none;
+}
+
+.nav-donate:hover {
+  color: var(--donate-hover);
+}
+
 .card {
   padding: 20px;
   border-radius: var(--radius-lg);

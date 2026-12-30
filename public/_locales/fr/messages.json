@@ -79,5 +79,7 @@
   "privacyModeLabel": { "message": "Mode privé (masquer les codes)" },
   "compactModeLabel": { "message": "Vue compacte / dense" },
   "cachedIconsLabel": { "message": "Icônes de site en cache ($1)" },
-  "clearCacheBtn": { "message": "Vider le cache" }
+  "clearCacheBtn": { "message": "Vider le cache" },
+  "donateLabel": { "message": "Faire un don" },
+  "donateTitle": { "message": "Soutenir Authenticator sur GitHub Sponsors" }
 }

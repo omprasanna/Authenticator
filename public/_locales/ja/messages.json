@@ -79,5 +79,7 @@
   "privacyModeLabel": { "message": "プライバシーモード（コードを隠す）" },
   "compactModeLabel": { "message": "コンパクト表示" },
   "cachedIconsLabel": { "message": "キャッシュ済みアイコン ($1)" },
-  "clearCacheBtn": { "message": "キャッシュ削除" }
+  "clearCacheBtn": { "message": "キャッシュ削除" },
+  "donateLabel": { "message": "寄付" },
+  "donateTitle": { "message": "GitHub Sponsors で Authenticator を支援" }
 }

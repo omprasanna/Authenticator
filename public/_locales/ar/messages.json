@@ -241,5 +241,11 @@
   },
   "clearCacheBtn": {
     "message": "مسح الذاكرة المؤقتة"
+  },
+  "donateLabel": {
+    "message": "تبرع"
+  },
+  "donateTitle": {
+    "message": "ادعم Authenticator على GitHub Sponsors"
   }
 }
