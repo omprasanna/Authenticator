@@ -80,9 +80,9 @@ npm run package
 
 Build outputs:
 - `dist/chromium/` — Manifest V3 build for **Google Chrome**, **Microsoft Edge**, **Brave**, **Vivaldi**, and other Chromium browsers.
-- `dist/firefox/` — Manifest V3 build for **Mozilla Firefox 115+** (exact unpacked contents of `release/authenticator-v1.2.0-firefox.zip`).
-- `release/authenticator-v1.2.0-chromium.zip` & `release/authenticator-v1.2.0-firefox.zip` — Clean packages ready for GitHub Releases, Edge Add-ons, Chrome Web Store, and Firefox AMO.
-- `release/authenticator-v1.2.0-source.zip` — Clean source code archive for Mozilla AMO review (`npm run package:source`).
+- `dist/firefox/` — Manifest V3 build for **Mozilla Firefox 115+** (exact unpacked contents of `release/authenticator-v1.2.1-firefox.zip`).
+- `release/authenticator-v1.2.1-chromium.zip` & `release/authenticator-v1.2.1-firefox.zip` — Clean packages ready for GitHub Releases, Edge Add-ons, Chrome Web Store, and Firefox AMO.
+- `release/authenticator-v1.2.1-source.zip` — Clean source code archive for Mozilla AMO review (`npm run package:source`).
 
 ---
 

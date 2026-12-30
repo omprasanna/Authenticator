@@ -1,6 +1,6 @@
 # Store Listing Kit — Authenticator (Chrome Web Store, Edge Add-ons & Firefox AMO)
 
-> Last Updated: 2026-12-30 (v1.2.0)
+> Last Updated: 2026-12-30 (v1.2.1)
 
 ## Store Listing
 
@@ -116,14 +116,14 @@ Publish `PRIVACY.md` via GitHub (e.g., `https://github.com/<your-username>/Authe
 ## Multi-Store Submission Notes
 
 ### Microsoft Edge Add-ons (Free!)
-- Upload `release/authenticator-v1.2.0-chromium.zip` at Partner Center (no registration fee).
+- Upload `release/authenticator-v1.2.1-chromium.zip` at Partner Center (no registration fee).
 
 ### Mozilla Firefox Add-ons (AMO — Free!)
-- Update `browser_specific_settings.gecko.id` in `manifests/firefox.json` if you want a custom add-on ID, then rebuild and upload `release/authenticator-v1.2.0-firefox.zip`.
-- Upload `release/authenticator-v1.2.0-source.zip` when submitting minified builds to AMO, noting build steps: `npm ci && npm run build:firefox`.
+- Update `browser_specific_settings.gecko.id` in `manifests/firefox.json` if you want a custom add-on ID, then rebuild and upload `release/authenticator-v1.2.1-firefox.zip`.
+- Upload `release/authenticator-v1.2.1-source.zip` when submitting minified builds to AMO, noting build steps: `npm ci && npm run build:firefox`.
 
 ### GitHub Releases (Free!)
-- Attach `release/authenticator-v1.2.0-chromium.zip`, `release/authenticator-v1.2.0-firefox.zip`, and `release/authenticator-v1.2.0-source.zip` to each GitHub Release.
+- Attach `release/authenticator-v1.2.1-chromium.zip`, `release/authenticator-v1.2.1-firefox.zip`, and `release/authenticator-v1.2.1-source.zip` to each GitHub Release.
 
 ---
 
@@ -131,7 +131,8 @@ Publish `PRIVACY.md` via GitHub (e.g., `https://github.com/<your-username>/Authe
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.2.0 | 2026-12-30 | Added Phishing & Lookalike Domain Guard, Strict Domain-Lock Mode (global & per-account), Expanded Vault Health (recovery coverage & stale 6–12+ month accounts via local `lastUsedAt`), multi-batch Mobile Transfer QR export wizard (`otpauth://` & `otpauth-migration://`), Universal Exporters (Aegis, 2FAS, Bitwarden, KeePassXC), One-Time Encrypted Account Share (QR/text), Local Sync Folder Auto-Backup (File System Access API), Smart Expiry Rollover (`< 3s`), opt-in Auto-Submit after autofill, Default Account per Domain & MRU sorting, Apple Passwords/iCloud Keychain CSV & Microsoft Authenticator importers, Battle.net & Yandex OTP support, and 7 new locales (`pt-BR`, `zh-CN`, `ko`, `tr`, `pl`, `id`, RTL `ar`) for 13 total languages. | Ready |
+| 1.2.1 | 2026-12-30 | Enhanced extension icons (16/32/48/128px) with pixel-exact analytical SDF anti-aliasing, richer multi-stop shading, glass bevel, and grounded depth, plus updated 300×300 Edge Store logo across all 13 listings. | Ready |
+| 1.2.0 | 2026-12-30 | Added Phishing & Lookalike Domain Guard, Strict Domain-Lock Mode (global & per-account), Expanded Vault Health (recovery coverage & stale 6–12+ month accounts via local `lastUsedAt`), multi-batch Mobile Transfer QR export wizard (`otpauth://` & `otpauth-migration://`), Universal Exporters (Aegis, 2FAS, Bitwarden, KeePassXC), One-Time Encrypted Account Share (QR/text), Local Sync Folder Auto-Backup (File System Access API), Smart Expiry Rollover (`< 3s`), opt-in Auto-Submit after autofill, Default Account per Domain & MRU sorting, Apple Passwords/iCloud Keychain CSV & Microsoft Authenticator importers, Battle.net & Yandex OTP support, and 7 new locales (`pt-BR`, `zh-CN`, `ko`, `tr`, `pl`, `id`, RTL `ar`) for 13 total languages. | Published |
 | 1.1.1 | 2026-12-29 | Added optional Passkey / Biometric Unlock (WebAuthn PRF) alongside master passphrase (with full-tab unlock fallback) and optional Browser Side Panel / Sidebar Mode (Chrome/Edge `sidePanel` and Firefox `sidebar_action`, keeping the popup as default with a header toggle button). | Ready |
 | 1.1.0 | 2026-12-26 | Privacy Mode, recovery codes & notes, 30-day Trash bin, clipboard auto-clear, backup reminders, multi-frame Shadow DOM autofill & keyboard nav, context menu Fill/Copy, opt-in zero-knowledge browser sync, RFC 7914 scrypt & multi-app/encrypted backup importers, printable Emergency Sheet, selective export, local brand icons/custom colors/cached favicons, Compact View, Vault Manager bulk actions, Vault Health & TOTP clock offset, and 6-locale i18n (`en`, `es`, `fr`, `de`, `hi`, `ja`). | Published |
 | 1.0.0 | 2026-12-05 | Initial release: TOTP/HOTP/Steam Guard, live screen QR capture, QR image upload/paste, right-click QR scan, smart domain matching, one-click autofill, AES-256-GCM vault encryption & auto-lock, encrypted backups & Google Authenticator migration. | Ready |

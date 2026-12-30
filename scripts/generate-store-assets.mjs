@@ -66,32 +66,63 @@ function renderHtmlToPng(html, width, height, outPath, scaleFactor = 1) {
   console.log(`Generated ${path.relative(ROOT, outPath)} (${actualW}x${actualH}, ${buf.length} bytes)`);
 }
 
-// Crisp SVG emblem matching our generated PNG icon pixel-for-pixel
+// Studio-grade vector SVG emblem matching generate-icons.mjs
+let brandSvgCounter = 0;
 function brandLogoSvg(size = 300) {
+  const uid = `bl${++brandSvgCounter}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 128 128">
     <defs>
-      <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <linearGradient id="${uid}-bg" x1="0%" y1="0%" x2="100%" y2="100%">
         <stop offset="0%" stop-color="#4f46e5"/>
-        <stop offset="100%" stop-color="#6d28d9"/>
+        <stop offset="55%" stop-color="#6d28d9"/>
+        <stop offset="100%" stop-color="#432eb2"/>
       </linearGradient>
-      <linearGradient id="sheen" x1="0%" y1="0%" x2="0%" y2="100%">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.2"/>
-        <stop offset="50%" stop-color="#ffffff" stop-opacity="0"/>
+      <radialGradient id="${uid}-spot" cx="25%" cy="18%" r="58%">
+        <stop offset="0%" stop-color="#a5b4fc" stop-opacity="0.42"/>
+        <stop offset="100%" stop-color="#a5b4fc" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="${uid}-emGlow" cx="72%" cy="72%" r="42%">
+        <stop offset="0%" stop-color="#34d399" stop-opacity="0.24"/>
+        <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="${uid}-sheen" x1="0%" y1="0%" x2="0%" y2="55%">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.18"/>
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
       </linearGradient>
+      <linearGradient id="${uid}-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#e0e7ff" stop-opacity="0.65"/>
+        <stop offset="50%" stop-color="#c7d2fe" stop-opacity="0.28"/>
+        <stop offset="100%" stop-color="#1e1b4b" stop-opacity="0.38"/>
+      </linearGradient>
+      <linearGradient id="${uid}-white" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="100%" stop-color="#e0e7ff"/>
+      </linearGradient>
+      <linearGradient id="${uid}-emerald" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#6ee7b7"/>
+        <stop offset="100%" stop-color="#10b981"/>
+      </linearGradient>
+      <filter id="${uid}-shadow" x="-15%" y="-15%" width="130%" height="135%">
+        <feDropShadow dx="0" dy="3.2" stdDeviation="2.6" flood-color="#0f0a2e" flood-opacity="0.36"/>
+      </filter>
     </defs>
-    <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bgGrad)"/>
-    <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#sheen)"/>
-    <rect x="7" y="7" width="114" height="114" rx="27" fill="none" stroke="rgba(224,231,255,0.32)" stroke-width="2"/>
-    <rect x="27" y="27" width="32" height="32" rx="6" fill="none" stroke="#ffffff" stroke-width="7"/>
-    <rect x="38" y="38" width="10" height="10" rx="2.5" fill="#ffffff"/>
-    <rect x="69" y="27" width="32" height="32" rx="6" fill="none" stroke="#ffffff" stroke-width="7"/>
-    <rect x="80" y="38" width="10" height="10" rx="2.5" fill="#ffffff"/>
-    <rect x="27" y="69" width="32" height="32" rx="6" fill="none" stroke="#ffffff" stroke-width="7"/>
-    <rect x="38" y="80" width="10" height="10" rx="2.5" fill="#ffffff"/>
-    <rect x="70" y="70" width="14" height="14" rx="3.5" fill="#34d399"/>
-    <rect x="88" y="70" width="11" height="11" rx="3" fill="#ffffff"/>
-    <rect x="70" y="88" width="11" height="11" rx="3" fill="#ffffff"/>
-    <rect x="85" y="85" width="17" height="17" rx="4" fill="#34d399"/>
+    <rect x="5" y="5" width="118" height="118" rx="29.5" fill="url(#${uid}-bg)"/>
+    <rect x="5" y="5" width="118" height="118" rx="29.5" fill="url(#${uid}-spot)"/>
+    <rect x="5" y="5" width="118" height="118" rx="29.5" fill="url(#${uid}-emGlow)"/>
+    <rect x="5" y="5" width="118" height="118" rx="29.5" fill="url(#${uid}-sheen)"/>
+    <rect x="6" y="6" width="116" height="116" rx="28.5" fill="none" stroke="url(#${uid}-rim)" stroke-width="2"/>
+    <g filter="url(#${uid}-shadow)">
+      <path fill="url(#${uid}-white)" fill-rule="evenodd" d="M31,27 h24 a4,4 0 0 1 4,4 v24 a4,4 0 0 1 -4,4 h-24 a4,4 0 0 1 -4,-4 v-24 a4,4 0 0 1 4,-4 z M36,34 a2,2 0 0 0 -2,2 v14 a2,2 0 0 0 2,2 h14 a2,2 0 0 0 2,-2 v-14 a2,2 0 0 0 -2,-2 z"/>
+      <rect x="38.4" y="38.4" width="9.2" height="9.2" rx="1.8" fill="url(#${uid}-white)"/>
+      <path fill="url(#${uid}-white)" fill-rule="evenodd" d="M73,27 h24 a4,4 0 0 1 4,4 v24 a4,4 0 0 1 -4,4 h-24 a4,4 0 0 1 -4,-4 v-24 a4,4 0 0 1 4,-4 z M78,34 a2,2 0 0 0 -2,2 v14 a2,2 0 0 0 2,2 h14 a2,2 0 0 0 2,-2 v-14 a2,2 0 0 0 -2,-2 z"/>
+      <rect x="80.4" y="38.4" width="9.2" height="9.2" rx="1.8" fill="url(#${uid}-white)"/>
+      <path fill="url(#${uid}-white)" fill-rule="evenodd" d="M31,69 h24 a4,4 0 0 1 4,4 v24 a4,4 0 0 1 -4,4 h-24 a4,4 0 0 1 -4,-4 v-24 a4,4 0 0 1 4,-4 z M36,76 a2,2 0 0 0 -2,2 v14 a2,2 0 0 0 2,2 h14 a2,2 0 0 0 2,-2 v-14 a2,2 0 0 0 -2,-2 z"/>
+      <rect x="38.4" y="80.4" width="9.2" height="9.2" rx="1.8" fill="url(#${uid}-white)"/>
+      <rect x="88.8" y="70.9" width="9.8" height="9.8" rx="2.4" fill="url(#${uid}-white)"/>
+      <rect x="70.9" y="88.8" width="9.8" height="9.8" rx="2.4" fill="url(#${uid}-white)"/>
+      <rect x="69.9" y="69.9" width="13.3" height="13.3" rx="2.8" fill="url(#${uid}-emerald)"/>
+      <rect x="85.0" y="85.0" width="15.9" height="15.9" rx="3.4" fill="url(#${uid}-emerald)"/>
+    </g>
   </svg>`;
 }
 
@@ -213,12 +244,22 @@ const logoHtml = `<!doctype html><html><head><style>
     display: flex;
     align-items: center;
     justify-content: center;
-    background: radial-gradient(circle at 30% 20%, #1e1b4b, #090d1e 80%);
+    background:
+      radial-gradient(circle at 26% 18%, rgba(99, 102, 241, 0.28), transparent 55%),
+      radial-gradient(circle at 80% 82%, rgba(16, 185, 129, 0.14), transparent 52%),
+      radial-gradient(circle at 30% 20%, #1e1b4b, #090d1e 82%);
+  }
+  .logo-wrap {
+    display: flex;
+    filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.45));
   }
 </style></head><body>
-  <div class="canvas">${brandLogoSvg(268)}</div>
+  <div class="canvas"><div class="logo-wrap">${brandLogoSvg(272)}</div></div>
 </body></html>`;
 renderHtmlToPng(logoHtml, 300, 300, path.join(OUT_DIR, 'logo-300x300.png'));
+if (process.argv.includes('--logo-only')) {
+  process.exit(0);
+}
 
 // 2. Small Promotional Tile (440x280)
 const promoSmallHtml = `<!doctype html><html><head><style>
