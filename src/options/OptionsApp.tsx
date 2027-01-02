@@ -1430,7 +1430,7 @@ export function OptionsApp() {
             </button>
             <a
               className="nav-btn nav-donate"
-              href="https://github.com/sponsors/omprasanna"
+              href="https://buymeacoffee.com/omprasanna"
               target="_blank"
               rel="noopener noreferrer"
               title={tr('donateTitle')}

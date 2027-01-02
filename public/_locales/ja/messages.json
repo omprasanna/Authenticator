@@ -81,5 +81,5 @@
   "cachedIconsLabel": { "message": "キャッシュ済みアイコン ($1)" },
   "clearCacheBtn": { "message": "キャッシュ削除" },
   "donateLabel": { "message": "寄付" },
-  "donateTitle": { "message": "GitHub Sponsors で Authenticator を支援" }
+  "donateTitle": { "message": "Buy Me a Coffee で Authenticator を支援" }
 }

@@ -1463,7 +1463,7 @@ export function App({ surface = 'popup' }: { surface?: UiSurface } = {}) {
           )}
           <a
             className="footer-link donate-link"
-            href="https://github.com/sponsors/omprasanna"
+            href="https://buymeacoffee.com/omprasanna"
             target="_blank"
             rel="noopener noreferrer"
             title={tr('donateTitle')}

@@ -81,5 +81,5 @@
   "cachedIconsLabel": { "message": "Zwischengespeicherte Icons ($1)" },
   "clearCacheBtn": { "message": "Cache leeren" },
   "donateLabel": { "message": "Spenden" },
-  "donateTitle": { "message": "Authenticator über GitHub Sponsors unterstützen" }
+  "donateTitle": { "message": "Authenticator auf Buy Me a Coffee unterstützen" }
 }

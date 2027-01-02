@@ -1,6 +1,6 @@
 # Store Listing Kit — Authenticator (Chrome Web Store, Edge Add-ons & Firefox AMO)
 
-> Last Updated: 2026-12-30 (v1.2.2)
+> Last Updated: 2027-01-02 (v1.2.3)
 
 ## Store Listing
 
@@ -116,14 +116,14 @@ Publish `PRIVACY.md` via GitHub (e.g., `https://github.com/<your-username>/Authe
 ## Multi-Store Submission Notes
 
 ### Microsoft Edge Add-ons (Free!)
-- Upload `release/authenticator-v1.2.2-chromium.zip` at Partner Center (no registration fee).
+- Upload `release/authenticator-v1.2.3-chromium.zip` at Partner Center (no registration fee).
 
 ### Mozilla Firefox Add-ons (AMO — Free!)
-- Update `browser_specific_settings.gecko.id` in `manifests/firefox.json` if you want a custom add-on ID, then rebuild and upload `release/authenticator-v1.2.2-firefox.zip`.
-- Upload `release/authenticator-v1.2.2-source.zip` when submitting minified builds to AMO, noting build steps: `npm ci && npm run build:firefox`.
+- Update `browser_specific_settings.gecko.id` in `manifests/firefox.json` if you want a custom add-on ID, then rebuild and upload `release/authenticator-v1.2.3-firefox.zip`.
+- Upload `release/authenticator-v1.2.3-source.zip` when submitting minified builds to AMO, noting build steps: `npm ci && npm run build:firefox`.
 
 ### GitHub Releases (Free!)
-- Attach `release/authenticator-v1.2.2-chromium.zip`, `release/authenticator-v1.2.2-firefox.zip`, and `release/authenticator-v1.2.2-source.zip` to each GitHub Release.
+- Attach `release/authenticator-v1.2.3-chromium.zip`, `release/authenticator-v1.2.3-firefox.zip`, and `release/authenticator-v1.2.3-source.zip` to each GitHub Release.
 
 ---
 
@@ -131,7 +131,8 @@ Publish `PRIVACY.md` via GitHub (e.g., `https://github.com/<your-username>/Authe
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.2.2 | 2026-12-30 | Added GitHub Sponsors Donate link with theme-aware WCAG AA contrast and full 13-locale i18n across popup footer and Settings sidebar. | Ready |
+| 1.2.3 | 2027-01-02 | Replaced GitHub Sponsors Donate link with Buy Me a Coffee (https://buymeacoffee.com/omprasanna) across popup footer, Settings sidebar, and all 13 locale tooltips. | Ready |
+| 1.2.2 | 2026-12-30 | Added GitHub Sponsors Donate link with theme-aware WCAG AA contrast and full 13-locale i18n across popup footer and Settings sidebar. | Published |
 | 1.2.1 | 2026-12-30 | Enhanced extension icons (16/32/48/128px) with pixel-exact analytical SDF anti-aliasing, richer multi-stop shading, glass bevel, and grounded depth, plus updated 300×300 Edge Store logo across all 13 listings. | Published |
 | 1.2.0 | 2026-12-30 | Added Phishing & Lookalike Domain Guard, Strict Domain-Lock Mode (global & per-account), Expanded Vault Health (recovery coverage & stale 6–12+ month accounts via local `lastUsedAt`), multi-batch Mobile Transfer QR export wizard (`otpauth://` & `otpauth-migration://`), Universal Exporters (Aegis, 2FAS, Bitwarden, KeePassXC), One-Time Encrypted Account Share (QR/text), Local Sync Folder Auto-Backup (File System Access API), Smart Expiry Rollover (`< 3s`), opt-in Auto-Submit after autofill, Default Account per Domain & MRU sorting, Apple Passwords/iCloud Keychain CSV & Microsoft Authenticator importers, Battle.net & Yandex OTP support, and 7 new locales (`pt-BR`, `zh-CN`, `ko`, `tr`, `pl`, `id`, RTL `ar`) for 13 total languages. | Published |
 | 1.1.1 | 2026-12-29 | Added optional Passkey / Biometric Unlock (WebAuthn PRF) alongside master passphrase (with full-tab unlock fallback) and optional Browser Side Panel / Sidebar Mode (Chrome/Edge `sidePanel` and Firefox `sidebar_action`, keeping the popup as default with a header toggle button). | Ready |
